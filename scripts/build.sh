@@ -94,7 +94,12 @@ cp "$ROOT/auvalys.png" "$STAGE/auvalys.png"
 cat > "$STAGE/auvalys" <<'LAUNCHER'
 #!/bin/sh
 set -eu
-DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+SELF=$0
+while [ -L "$SELF" ]; do
+    LINK=$(readlink "$SELF")
+    case $LINK in /*) SELF=$LINK ;; *) SELF=$(dirname -- "$SELF")/$LINK ;; esac
+done
+DIR=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)
 APP="$DIR/app"
 LIB="$DIR/lib"
 if [ -n "${AUVALYS_HOME:-}" ]; then
