@@ -89,7 +89,7 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cp -a "$BUILD/app" "$STAGE/app"
 cp -a "$BUILD/lib" "$BUILD/jre" "$STAGE/"
-unzip -p "$STAGE/app/auvalys.jar" icons/256.png > "$STAGE/auvalys.png"
+cp "$ROOT/auvalys.png" "$STAGE/auvalys.png"
 
 cat > "$STAGE/auvalys" <<'LAUNCHER'
 #!/bin/sh
