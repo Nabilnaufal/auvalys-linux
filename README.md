@@ -6,6 +6,8 @@
 
 <p align="center">
   Port tidak resmi Auvalys 1.0.2 dari Windows ke Linux — berjalan native dengan Compose Desktop, JRE 21, Skiko Linux, JNA Linux, dan decoder audio ffmpeg.
+  <br>
+  Aplikasi asli untuk Android &amp; Windows dibuat oleh <a href="https://auvalys.id/">DAPZ.DEV</a>.
 </p>
 
 <p align="center">
@@ -13,6 +15,7 @@
   <a href="https://adoptium.net/"><img alt="Java 21" src="https://img.shields.io/badge/Runtime-Java_21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white"></a>
   <a href="https://www.jetbrains.com/lp/compose-multiplatform/"><img alt="Compose Desktop" src="https://img.shields.io/badge/UI-Compose_Desktop-4285F4?style=for-the-badge&logo=kotlin&logoColor=white"></a>
   <a href="https://ffmpeg.org/"><img alt="ffmpeg" src="https://img.shields.io/badge/Audio-ffmpeg-007808?style=for-the-badge&logo=ffmpeg&logoColor=white"></a>
+  <a href="https://auvalys.id/"><img alt="Website" src="https://img.shields.io/badge/Website-auvalys.id-0EA5E9?style=for-the-badge&logo=googlechrome&logoColor=white"></a>
   <a href="https://github.com/Nabilnaufal/auvalys-linux/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Nabilnaufal/auvalys-linux?style=for-the-badge&label=Release&color=E11D48"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/Nabilnaufal/auvalys-linux?style=for-the-badge&label=License&color=22C55E"></a>
 </p>
@@ -23,6 +26,13 @@ Repo ini berisi port Linux dari **Auvalys 1.0.2** (installer Windows `Auvalys-Se
 Aplikasi asli tetap dipakai apa adanya; shim API Win32, decoder audio ffmpeg, dan
 trust store Linux ditambahkan di sekelilingnya sehingga UI Compose Desktop berjalan
 native di Linux tanpa Wine atau Proton.
+
+## Kredit & Tautan Resmi
+
+- **Auvalys** untuk **Android** dan **Windows** dibuat dan dikembangkan oleh **DAPZ.DEV**.
+- Situs resmi Auvalys: **[auvalys.id](https://auvalys.id/)**
+- Unduh aplikasi resmi Auvalys (Android & Windows) hanya dari situs resminya.
+- Repo ini adalah port tidak resmi untuk Linux dan tidak berafiliasi dengan DAPZ.DEV.
 
 ## Fitur Utama
 
@@ -38,7 +48,7 @@ native di Linux tanpa Wine atau Proton.
 
 | Komponen | Peran | Link |
 | --- | --- | --- |
-| Auvalys 1.0.2 | Aplikasi sumber (Windows MSI) | — |
+| Auvalys 1.0.2 | Aplikasi sumber (Windows MSI) buatan DAPZ.DEV | [auvalys.id](https://auvalys.id/) |
 | Compose Desktop | Framework UI aplikasi | [JetBrains Compose](https://www.jetbrains.com/lp/compose-multiplatform/) |
 | Java 21 (Temurin) | Runtime aplikasi | [Adoptium](https://adoptium.net/) |
 | Skiko Linux | Backend grafis Compose | [Skiko](https://github.com/JetBrains/skiko) |

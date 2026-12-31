@@ -4,6 +4,10 @@ Port tidak resmi Auvalys 1.0.2 dari Windows ke Linux. Berjalan native dengan
 Compose Desktop, JRE 21 bundel, Skiko Linux, JNA Linux, dan decoder audio `ffmpeg` —
 tanpa Wine atau Proton.
 
+> **Kredit:** Aplikasi asli **Auvalys** untuk **Android** dan **Windows** dibuat oleh
+> **DAPZ.DEV** — situs resmi: [auvalys.id](https://auvalys.id/). Repo dan rilis ini
+> adalah port Linux tidak resmi dan tidak berafiliasi dengan DAPZ.DEV.
+
 ## Aset Release
 
 - `Auvalys-1.0.2-linux-x64.tar.gz` — paket siap pakai (aplikasi + JRE 21 + native libs).
