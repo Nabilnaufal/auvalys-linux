@@ -10,12 +10,14 @@ cat > "$APPS/auvalys.desktop" <<EOF
 Type=Application
 Name=Auvalys
 Comment=Pemutar musik Auvalys untuk Linux
-Exec="$DIR/auvalys"
+Exec=$DIR/auvalys %u
 Icon=$ICONS/auvalys.png
 Terminal=false
 Categories=AudioVideo;Audio;Player;
+MimeType=x-scheme-handler/auvalys;
 StartupWMClass=com-auvalys-win-MainKt
 EOF
 update-desktop-database "$APPS" >/dev/null 2>&1 || true
+xdg-mime default auvalys.desktop x-scheme-handler/auvalys >/dev/null 2>&1 || true
 echo "Desktop entry terpasang: $APPS/auvalys.desktop"
 echo "Jalankan lewat menu aplikasi, atau langsung: $DIR/auvalys"
