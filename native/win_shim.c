@@ -274,9 +274,10 @@ DWORD WaitForSingleObject(void *h, DWORD ms) {
             pthread_mutex_unlock(&e->m);
             return WAIT_OBJECT_0;
         }
-        if (e->lock_fd <= 0 && sig_file_ready(e->name)) {
+        if (sig_file_ready(e->name)) {
             sig_file_consume(e->name);
-            if (!e->manual) { pthread_mutex_unlock(&e->m); return WAIT_OBJECT_0; }
+            if (e->manual) e->signaled = 1;
+            else { pthread_mutex_unlock(&e->m); return WAIT_OBJECT_0; }
         }
         if (ms == INFINITE) {
             struct timespec tick;
@@ -1193,14 +1194,80 @@ __attribute__((visibility("default")))
 LONG SHOpenFolderAndSelectItems(void *pidl, DWORD n, const void *items, DWORD flags) {
     (void)pidl; (void)n; (void)items; (void)flags; return E_FAIL;
 }
+/* Bring an already-running browser window to the foreground on Hyprland.
+ * xdg-open alone opens the URL in a background tab on another workspace. */
+static void hypr_focus_browser(void) {
+    if (!getenv("HYPRLAND_INSTANCE_SIGNATURE")) return;
+    char desktop[256] = {0};
+    FILE *pp = popen("xdg-mime query default x-scheme-handler/https 2>/dev/null", "r");
+    if (!pp) return;
+    if (fgets(desktop, sizeof(desktop), pp)) desktop[strcspn(desktop, "\r\n")] = 0;
+    pclose(pp);
+    if (!desktop[0]) return;
+
+    char wmclass[128] = {0};
+    const char *home = getenv("HOME");
+    char local[PATH_MAX], path[PATH_MAX];
+    local[0] = 0;
+    if (home) snprintf(local, sizeof(local), "%s/.local/share/applications", home);
+    for (int i = 0; i < 2; i++) {
+        const char *dir = i == 0 ? local : "/usr/share/applications";
+        if (!dir[0]) continue;
+        snprintf(path, sizeof(path), "%s/%s", dir, desktop);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        char line[512];
+        while (fgets(line, sizeof(line), f)) {
+            if (line[0] == '[' && strncmp(line, "[Desktop Entry]", 15) != 0) break;
+            if (strncmp(line, "StartupWMClass=", 15) == 0) {
+                char *v = line + 15;
+                v[strcspn(v, "\r\n")] = 0;
+                snprintf(wmclass, sizeof(wmclass), "%s", v);
+            }
+        }
+        fclose(f);
+        if (wmclass[0]) break;
+    }
+    if (!wmclass[0]) {
+        snprintf(wmclass, sizeof(wmclass), "%s", desktop);
+        char *dot = strstr(wmclass, ".desktop");
+        if (dot) *dot = 0;
+    }
+    for (char *c = wmclass; *c; c++)
+        if (!isalnum((unsigned char)*c) && *c != '-' && *c != '_' && *c != '.') *c = 0;
+
+    char cmd[PATH_MAX + 128];
+    snprintf(cmd, sizeof(cmd),
+        "hyprctl dispatch 'hl.dsp.focus({ window = \"class:%s\" })' >/dev/null 2>&1", wmclass);
+    int r = system(cmd);
+    if (r != 0) {
+        snprintf(cmd, sizeof(cmd), "hyprctl dispatch focuswindow 'class:%s' >/dev/null 2>&1", wmclass);
+        r = system(cmd);
+    }
+    if (r == 0) usleep(250000);
+}
+
 __attribute__((visibility("default")))
 void *ShellExecuteW(void *hwnd, LPCWSTR op, LPCWSTR file, LPCWSTR params, LPCWSTR dir, int show) {
     (void)hwnd; (void)op; (void)params; (void)dir; (void)show;
     char p[PATH_MAX]; to_path(file, p, sizeof(p));
-    char cmd[PATH_MAX + 32];
-    snprintf(cmd, sizeof(cmd), "xdg-open '%s' >/dev/null 2>&1 &", p);
-    int r = system(cmd);
-    (void)r;
+    if (strncmp(p, "https://", 8) == 0 || strncmp(p, "http://", 7) == 0)
+        hypr_focus_browser();
+    pid_t pid = fork();
+    if (pid < 0) return (void *)(intptr_t)E_FAIL;
+    if (pid == 0) {
+        int devnull = open("/dev/null", O_RDWR);
+        if (devnull >= 0) {
+            dup2(devnull, STDOUT_FILENO);
+            dup2(devnull, STDERR_FILENO);
+            if (devnull > 2) close(devnull);
+        }
+        execlp("xdg-open", "xdg-open", p, (char *)NULL);
+        _exit(127);
+    }
+    int status = 0;
+    if (waitpid(pid, &status, 0) < 0) return (void *)(intptr_t)E_FAIL;
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) return (void *)(intptr_t)E_FAIL;
     return (void *)(intptr_t)42;
 }
 __attribute__((visibility("default")))
