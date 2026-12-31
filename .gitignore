@@ -1,0 +1,5 @@
+*.msi
+/build/
+/dist/
+/native/lib/
+*.log
