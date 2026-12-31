@@ -1,16 +1,17 @@
 # Auvalys 1.0.2 — Linux x64
 
-Port Linux dari Auvalys 1.0.2 (Windows). Berjalan native dengan Compose Desktop,
-memakai JRE 21 bundel, Skiko Linux, JNA Linux, dan decoder audio `ffmpeg`.
+Port tidak resmi Auvalys 1.0.2 dari Windows ke Linux. Berjalan native dengan
+Compose Desktop, JRE 21 bundel, Skiko Linux, JNA Linux, dan decoder audio `ffmpeg` —
+tanpa Wine atau Proton.
 
-## Aset release
+## Aset Release
 
-- `Auvalys-1.0.2-linux-x64.tar.gz` — paket siap pakai (aplikasi + JRE 21).
+- `Auvalys-1.0.2-linux-x64.tar.gz` — paket siap pakai (aplikasi + JRE 21 + native libs).
 - `SHA256SUMS` — checksum SHA-256 arsip.
 
-## Cara download & pakai
+## Cara Download & Pakai
 
-1. Download kedua aset dari halaman release.
+1. Download `Auvalys-1.0.2-linux-x64.tar.gz` dan `SHA256SUMS`.
 2. Ekstrak dan jalankan:
 
    ```bash
@@ -19,28 +20,33 @@ memakai JRE 21 bundel, Skiko Linux, JNA Linux, dan decoder audio `ffmpeg`.
    ./auvalys
    ```
 
-3. Opsional: `./install-desktop.sh` untuk menambah shortcut di menu aplikasi.
-4. Uji mandiri: `./auvalys --cek`.
+3. Opsional — pasang shortcut menu aplikasi:
 
-Prasyarat: Linux x86_64 dengan X11/Wayland dan `ffmpeg`/`ffprobe` di `PATH`.
-Detail lengkap ada di `README.md` dalam arsip.
+   ```bash
+   ./install-desktop.sh
+   ```
 
-## Catatan rilis
+4. Uji mandiri (18 pemeriksaan, butuh `ffmpeg` dan internet):
+
+   ```bash
+   ./auvalys --cek
+   ```
+
+## Kebutuhan
+
+- Linux x86_64 dengan sesi grafis X11 atau Wayland (AWT/XWayland).
+- `ffmpeg` dan `ffprobe` tersedia di `PATH` (mis. `sudo pacman -S ffmpeg` atau
+  `sudo apt install ffmpeg`).
+- Koneksi internet untuk fitur online (pencarian, streaming, unduh).
+- Java 21 sudah dibundel di dalam arsip, tidak perlu install Java sistem.
+
+## Catatan Rilis
 
 - UI Compose Desktop tampil dan berinteraksi normal di Linux.
-- Pencarian, streaming, unduh, dan pemutaran audio (MP3/AAC/FLAC/Opus/WAV) berjalan;
-  decode audio menggunakan `ffmpeg`.
+- Pencarian, streaming, unduh, dan pemutaran audio (MP3, M4A/AAC, FLAC, Opus, WAV)
+  berjalan; decode audio menggunakan `ffmpeg`.
 - Trust store TLS memakai `cacerts` JRE Linux.
 - Belum didukung: pemutaran video (Media Foundation/D3D11), system tray/overlay,
-  global hotkey, autostart registry, updater `msiexec`.
+  global hotkey, autostart registry, dan updater `msiexec`.
 
-## Upload release (dari mesin build, tidak dilakukan otomatis)
-
-```bash
-./scripts/package.sh
-gh release create v1.0.2 \
-  dist/Auvalys-1.0.2-linux-x64.tar.gz \
-  dist/SHA256SUMS \
-  --title "Auvalys 1.0.2 Linux x64" \
-  --notes-file RELEASE.md
-```
+Detail lengkap ada di `README.md` dalam arsip dan di repository.
