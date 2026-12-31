@@ -2,12 +2,84 @@
 """Patch the extracted Auvalys app + JNA jars so they run on Linux."""
 import glob
 import os
+import struct
 import sys
 import zipfile
 
 
 def fail(msg):
     raise SystemExit("patch_jar: " + msg)
+
+
+def parse_cp(data):
+    count = struct.unpack_from(">H", data, 8)[0]
+    cp = [None] * count
+    i = 10
+    idx = 1
+    while idx < count:
+        tag = data[i]
+        i += 1
+        if tag == 1:
+            length = struct.unpack_from(">H", data, i)[0]
+            i += 2
+            cp[idx] = data[i:i + length]
+            i += length
+        elif tag in (3, 4):
+            i += 4
+        elif tag in (5, 6):
+            i += 8
+            idx += 1
+        elif tag in (7, 8, 16, 19, 20):
+            i += 2
+        elif tag in (9, 10, 11, 12, 17, 18):
+            i += 4
+        elif tag == 15:
+            i += 3
+        else:
+            fail("unexpected constant pool tag %d" % tag)
+        idx += 1
+    return cp, i
+
+
+def set_method_code(data, method, desc, code, max_stack, max_locals):
+    """Replace one method's Code attribute (single straight-line return)."""
+    cp, i = parse_cp(data)
+    i += 6
+    nif = struct.unpack_from(">H", data, i)[0]
+    i += 2 + 2 * nif
+    nf = struct.unpack_from(">H", data, i)[0]
+    i += 2
+    for _ in range(nf):
+        i += 6
+        na = struct.unpack_from(">H", data, i)[0]
+        i += 2
+        for _ in range(na):
+            al = struct.unpack_from(">I", data, i + 2)[0]
+            i += 6 + al
+    nm = struct.unpack_from(">H", data, i)[0]
+    i += 2
+    for _ in range(nm):
+        _, name, mdesc, na = struct.unpack_from(">HHHH", data, i)
+        i += 8
+        if cp[name] == method.encode() and cp[mdesc] == desc.encode():
+            for _ in range(na):
+                attr_start = i
+                an, al = struct.unpack_from(">HI", data, i)
+                i += 6
+                if cp[an] == b"Code":
+                    new_content = (
+                        struct.pack(">HHI", max_stack, max_locals, len(code))
+                        + code
+                        + struct.pack(">HH", 0, 0)
+                    )
+                    attr = struct.pack(">HI", an, len(new_content)) + new_content
+                    return data[:attr_start] + attr + data[attr_start + 6 + al:]
+                i += al
+            fail("no Code attribute for %s%s" % (method, desc))
+        for _ in range(na):
+            al = struct.unpack_from(">I", data, i + 2)[0]
+            i += 6 + al
+    fail("method not found: %s%s" % (method, desc))
 
 
 def rewrite_zip(path, replacements, additions):
@@ -64,6 +136,31 @@ def main():
         bytes([0x04, 0x60, 0x85, 0x04, 0x79]),
         bytes([0x04, 0x60, 0x85, 0x05, 0x79]),
         "a/h10.class wchar size",
+    )
+    # Let the window manager own the frame: start windowed/resizable, use
+    # native decorations, and drop the app's custom titlebar controls/drag.
+    replacements["com/auvalys/win/MainKt.class"] = lambda d: replace_once(
+        d,
+        bytes([0x04, 0x36, 0x11, 0x03, 0x36, 0x12]),
+        bytes([0x03, 0x36, 0x11, 0x03, 0x36, 0x12]),
+        "MainKt undecorated",
+    )
+    replacements["a/as.class"] = lambda d: set_method_code(
+        d, "R", "()Z", bytes([0x03, 0xac]), 1, 1
+    )
+    replacements["a/l4.class"] = lambda d: set_method_code(
+        d,
+        "a",
+        "(La/s9;Landroidx/compose/runtime/Composer;I)V",
+        bytes([0xb1]),
+        0,
+        3,
+    )
+    replacements["a/fb.class"] = lambda d: replace_once(
+        d,
+        bytes([0xb8, 0x00, 0x5a]),
+        bytes([0x57, 0x57, 0x00]),
+        "fb pointerInput",
     )
 
     additions = {}

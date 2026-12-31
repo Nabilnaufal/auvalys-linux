@@ -14,7 +14,7 @@ Exec="$DIR/auvalys"
 Icon=$ICONS/auvalys.png
 Terminal=false
 Categories=AudioVideo;Audio;Player;
-StartupWMClass=Auvalys
+StartupWMClass=com-auvalys-win-MainKt
 EOF
 update-desktop-database "$APPS" >/dev/null 2>&1 || true
 echo "Desktop entry terpasang: $APPS/auvalys.desktop"
