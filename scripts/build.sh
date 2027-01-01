@@ -128,6 +128,7 @@ chmod +x "$STAGE/auvalys"
 cp "$ROOT/scripts/install-desktop.sh" "$STAGE/install-desktop.sh"
 chmod +x "$STAGE/install-desktop.sh"
 cp "$ROOT/README.md" "$STAGE/README.md"
+cp "$ROOT/LICENSE" "$STAGE/LICENSE"
 
 echo "Build selesai: $STAGE"
 echo "Jalankan: $STAGE/auvalys"

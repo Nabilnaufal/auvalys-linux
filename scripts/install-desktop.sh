@@ -10,7 +10,7 @@ cat > "$APPS/auvalys.desktop" <<EOF
 Type=Application
 Name=Auvalys
 Comment=Pemutar musik Auvalys untuk Linux
-Exec=$DIR/auvalys %u
+Exec="$DIR/auvalys" %u
 Icon=$ICONS/auvalys.png
 Terminal=false
 Categories=AudioVideo;Audio;Player;

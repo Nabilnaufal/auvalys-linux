@@ -1,60 +1,273 @@
 # Auvalys untuk Linux
 
 <p align="center">
-  <img src="auvalys.png" alt="Auvalys" width="180">
+  <img src="auvalys.png" alt="Auvalys" width="160">
 </p>
 
 <p align="center">
-  Port tidak resmi Auvalys 1.0.2 dari Windows ke Linux — berjalan native dengan Compose Desktop, JRE 21, Skiko Linux, JNA Linux, dan decoder audio ffmpeg.
-  <br>
-  Aplikasi asli untuk Android &amp; Windows dibuat oleh <a href="https://auvalys.id/">DAPZ.DEV</a>.
+  Port Linux tidak resmi dari <strong>Auvalys 1.0.2</strong> (Windows x64).
+  Berjalan native memakai Compose Desktop, JRE 21, Skiko Linux, JNA Linux, dan
+  decoder audio <code>ffmpeg</code> — tanpa Wine atau Proton.
 </p>
 
 <p align="center">
-  <a href="https://www.kernel.org/"><img alt="Linux" src="https://img.shields.io/badge/OS-Linux_x64-1F2937?style=for-the-badge&logo=linux&logoColor=white"></a>
-  <a href="https://adoptium.net/"><img alt="Java 21" src="https://img.shields.io/badge/Runtime-Java_21-ED8B00?style=for-the-badge&logo=openjdk&logoColor=white"></a>
-  <a href="https://www.jetbrains.com/lp/compose-multiplatform/"><img alt="Compose Desktop" src="https://img.shields.io/badge/UI-Compose_Desktop-4285F4?style=for-the-badge&logo=kotlin&logoColor=white"></a>
-  <a href="https://ffmpeg.org/"><img alt="ffmpeg" src="https://img.shields.io/badge/Audio-ffmpeg-007808?style=for-the-badge&logo=ffmpeg&logoColor=white"></a>
-  <a href="https://auvalys.id/"><img alt="Website" src="https://img.shields.io/badge/Website-auvalys.id-0EA5E9?style=for-the-badge&logo=googlechrome&logoColor=white"></a>
-  <a href="https://github.com/Nabilnaufal/auvalys-linux/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/Nabilnaufal/auvalys-linux?style=for-the-badge&label=Release&color=E11D48"></a>
-  <a href="LICENSE"><img alt="License" src="https://img.shields.io/github/license/Nabilnaufal/auvalys-linux?style=for-the-badge&label=License&color=22C55E"></a>
+  <a href="https://github.com/Nabilnaufal/auvalys-linux/releases/tag/v1.0.2">Release v1.0.2</a> ·
+  <a href="LICENSE">Lisensi MIT</a> ·
+  <a href="https://auvalys.id/">Situs resmi Auvalys</a>
 </p>
 
-## Overview
+> **Kredit:** Aplikasi asli **Auvalys** untuk **Android** dan **Windows** dibuat
+> oleh **DAPZ.DEV** — situs resmi: [auvalys.id](https://auvalys.id/). Repo dan
+> paket ini adalah port Linux tidak resmi dan tidak berafiliasi dengan DAPZ.DEV.
 
-Repo ini berisi port Linux dari **Auvalys 1.0.2** (installer Windows `Auvalys-Setup-1.0.2.msi`).
-Aplikasi asli tetap dipakai apa adanya; shim API Win32, decoder audio ffmpeg, dan
-trust store Linux ditambahkan di sekelilingnya sehingga UI Compose Desktop berjalan
-native di Linux tanpa Wine atau Proton.
+## Ringkasan
 
-## Kredit & Tautan Resmi
+Repo ini menyediakan Auvalys 1.0.2 untuk Linux x86_64 dalam bentuk paket siap
+pakai. Aplikasi asli tetap dipakai; shim API Win32 (`native/win_shim.c`),
+decoder audio `ffmpeg`, dan trust store Linux ditambahkan di sekelilingnya agar
+UI Compose Desktop berjalan native di Linux.
 
-- **Auvalys** untuk **Android** dan **Windows** dibuat dan dikembangkan oleh **DAPZ.DEV**.
-- Situs resmi Auvalys: **[auvalys.id](https://auvalys.id/)**
-- Unduh aplikasi resmi Auvalys (Android & Windows) hanya dari situs resminya.
-- Repo ini adalah port tidak resmi untuk Linux dan tidak berafiliasi dengan DAPZ.DEV.
+Paket rilis sudah membawa aplikasi, JRE 21, Skiko Linux, JNA Linux, dan native
+shim. Java sistem tidak diperlukan.
 
-## Fitur Utama
+## Fitur yang Berjalan
 
-- UI Compose Desktop berjalan native di X11/Wayland (lewat AWT/XWayland).
-- Pencarian, streaming, unduh, dan pemutaran audio (MP3, M4A/AAC, FLAC, Opus, WAV, dll).
-- Decode audio memakai `ffmpeg`/`ffprobe`; JRE 21 sudah dibundel di paket rilis.
-- Shim API Win32 dalam C (`native/win_shim.c`) untuk event, monitor, registry, shell,
-  dan DPAPI.
-- Trust store TLS memakai `cacerts` JRE Linux.
-- Uji mandiri 18 pemeriksaan lewat `./auvalys --cek`.
+- UI Compose Desktop dengan jendela yang dikelola window manager (dekorasi native).
+- Pencarian, streaming, unduh, dan pemutaran audio: MP3, M4A/AAC, FLAC, Opus,
+  OGG, WAV, WMA, dan MP4 audio melalui `ffmpeg`.
+- Login Google melalui browser sistem dan callback URI `auvalys://`.
+- Integrasi desktop: launcher `auvalys`, ikon, menu aplikasi, handler URI, dan
+  single-instance IPC.
+- Uji mandiri 18 pemeriksaan melalui `auvalys --cek`.
 
-## Logo & Teknologi
+## Kompatibilitas dengan Versi Windows
 
-| Komponen | Peran | Link |
+### Tidak tersedia di Linux
+
+| Fitur | Penyebab / catatan |
+| --- | --- |
+| Pemutaran video, klip/canvas video, dan ekspor/simpan MP4 | Jalur Media Foundation dan D3D11 tidak diemulasikan. Audio dan sampul statis tetap berjalan. |
+| Dynamic Island (overlay melayang) | Memakai layered window Win32 (`AuvalysPulau`); overlay tidak dirender di Linux. |
+| Hotkey global dan tombol media keyboard | `RegisterHotKey` tidak didukung; shortcut yang bekerja hanya saat jendela aplikasi aktif. |
+| Autostart "Buka saat Windows dimulai" | Aplikasi menulis registry Windows dan tidak membuat entri startup Linux. |
+| Update otomatis dalam aplikasi | Updater memakai endpoint Windows `pkg=com.auvalys.win`, mengunduh MSI, dan memanggil `msiexec`. Perbarui lewat paket rilis. |
+| Integrasi volume sistem Windows | Core Audio (`IMMDeviceEnumerator`) tidak tersedia; volume internal Auvalys tetap berfungsi. |
+| Efek kaca real-time dari wallpaper atau tangkapan jendela lain | Pembacaan wallpaper, foreground window, dan capture GDI/Win32 tidak berfungsi. |
+| Notifikasi/overlay dan pengaturan posisi berbasis monitor Windows | Deteksi monitor, DPI, kursor, serta status daya/fullscreen memakai stub atau nilai tetap (1920×1080, 96 DPI). |
+
+### Terbatas atau bergantung lingkungan
+
+- **System tray:** memakai `java.awt.SystemTray` (XEmbed). Berfungsi bila tray
+  host menyediakan slot XEmbed; di Wayland/Hyprland perilakunya bergantung pada
+  tray host dan XWayland.
+- **Pemutar mini:** jendela Compose dapat tampil, tetapi efek kaca, penangkapan
+  jendela di belakangnya, dan perilaku kartu melayang bergantung pada window
+  manager serta tidak mendapat capture Win32.
+- **Buka folder:** membuka direktori melalui `xdg-open`; tidak memilih file di
+  file manager seperti Explorer Windows.
+- **Login Google:** browser dan callback URI sudah ditangani, tetapi login penuh
+  tetap membutuhkan akun Google pengguna dan handler URI default yang benar.
+- **Sesi grafis:** berjalan melalui X11 atau Wayland dengan XWayland (backend AWT);
+  bukan klien Wayland native.
+
+### Catatan keamanan
+
+Penyimpanan token/login (`brankas`) tidak memakai DPAPI Windows. Di Linux, isi
+brankas disalin lokal tanpa enkripsi OS; lindungi direktori data pengguna dan
+jangan membagikan folder data Auvalys.
+
+## Kebutuhan
+
+- Linux **x86_64** dengan glibc dan sesi grafis X11 atau Wayland (XWayland).
+- `ffmpeg` dan `ffprobe` tersedia di `PATH`. Contoh:
+  - Arch: `sudo pacman -S ffmpeg`
+  - Debian/Ubuntu: `sudo apt install ffmpeg`
+- `xdg-utils` untuk membuka browser dan file.
+- Koneksi internet untuk fitur online.
+- Java 21 sudah dibundel di paket rilis.
+
+## Instalasi
+
+Pilih salah satu metode di bawah. Semua aset rilis tersedia di halaman
+[Release v1.0.2](https://github.com/Nabilnaufal/auvalys-linux/releases/tag/v1.0.2)
+beserta `SHA256SUMS`.
+
+| Metode | Cocok untuk | Lokasi pemasangan |
 | --- | --- | --- |
-| Auvalys 1.0.2 | Aplikasi sumber (Windows MSI) buatan DAPZ.DEV | [auvalys.id](https://auvalys.id/) |
-| Compose Desktop | Framework UI aplikasi | [JetBrains Compose](https://www.jetbrains.com/lp/compose-multiplatform/) |
-| Java 21 (Temurin) | Runtime aplikasi | [Adoptium](https://adoptium.net/) |
-| Skiko Linux | Backend grafis Compose | [Skiko](https://github.com/JetBrains/skiko) |
-| JNA Linux | Jembatan Java ke library native | [JNA](https://github.com/java-native-access/jna) |
-| ffmpeg | Decoder audio pengganti Media Foundation | [ffmpeg.org](https://ffmpeg.org/) |
-| Win32 shim | Implementasi API Windows di Linux | [native/win_shim.c](native/win_shim.c) |
+| Installer curl | Semua distro Linux x86_64 glibc | `~/.local/opt/auvalys` + `~/.local/bin/auvalys` |
+| Paket `.deb` | Debian, Ubuntu, turunannya | `/opt/auvalys` + `/usr/bin/auvalys` |
+| Paket Arch | Arch Linux dan turunannya | `/opt/auvalys` + `/usr/bin/auvalys` |
+| Arsip `.tar.gz` | Semua distro, instalasi manual | folder pilihan |
+
+### 1. Installer curl
+
+Installer ini memasang untuk pengguna saat ini (tanpa `sudo`), memverifikasi
+checksum SHA-256 sebelum ekstrak, membuat symlink `auvalys`, serta mendaftarkan
+desktop entry dan handler URI. Data pengguna di `~/.local/share/auvalys` tidak
+disentuh, sehingga menjalankan ulang installer juga berfungsi sebagai upgrade.
+
+```bash
+curl -fsSL https://github.com/Nabilnaufal/auvalys-linux/releases/download/v1.0.2/install.sh | sh
+```
+
+Jika `~/.local/bin` belum ada di `PATH`, tambahkan direktori tersebut atau
+panggil `~/.local/bin/auvalys`.
+
+### 2. Debian / Ubuntu (`.deb`)
+
+Unduh `auvalys_1.0.2_amd64.deb` dan `SHA256SUMS` dari halaman release, lalu
+verifikasi checksum:
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+Pasang paket (APT akan menyelesaikan dependensi):
+
+```bash
+sudo apt install ./auvalys_1.0.2_amd64.deb
+```
+
+Alternatif tanpa APT:
+
+```bash
+sudo dpkg -i ./auvalys_1.0.2_amd64.deb
+sudo apt -f install
+```
+
+Paket memasang aplikasi di `/opt/auvalys`, launcher `/usr/bin/auvalys`, desktop
+entry, ikon, dan handler `x-scheme-handler/auvalys`. Jika callback login Google
+belum diarahkan ke Auvalys, jalankan sekali sebagai pengguna:
+
+```bash
+xdg-mime default auvalys.desktop x-scheme-handler/auvalys
+```
+
+### 3. Arch Linux dan turunan Arch
+
+#### Paket rilis Arch (`.pkg.tar.zst`)
+
+Unduh `auvalys-bin-1.0.2-1-x86_64.pkg.tar.zst` dan `SHA256SUMS`, verifikasi
+checksum, lalu pasang:
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+sudo pacman -U ./auvalys-bin-1.0.2-1-x86_64.pkg.tar.zst
+```
+
+Paket akan menarik dependensi yang dibutuhkan dari repo resmi (termasuk
+`ffmpeg`, `xdg-utils`, dan library X11/audio). Jika callback login Google belum
+terarah, jalankan:
+
+```bash
+xdg-mime default auvalys.desktop x-scheme-handler/auvalys
+```
+
+#### Build dari resep AUR lokal
+
+Resep paket AUR `auvalys-bin` sudah tersedia di repo (`aur/auvalys-bin/`).
+Paket AUR belum dipublikasikan ke AUR; sampai publikasi selesai, gunakan paket
+rilis di atas atau build resep lokal:
+
+```bash
+git clone https://github.com/Nabilnaufal/auvalys-linux.git
+cd auvalys-linux/aur/auvalys-bin
+makepkg -si
+```
+
+Setelah paket AUR dipublikasikan, pengguna Arch dapat memasang dengan
+`yay -S auvalys-bin` atau `paru -S auvalys-bin`.
+
+### 4. Arsip `.tar.gz` manual
+
+Cocok untuk instalasi portabel atau distro selain Debian/Ubuntu/Arch.
+
+```bash
+# Unduh Auvalys-1.0.2-linux-x64.tar.gz dan SHA256SUMS terlebih dahulu
+sha256sum -c SHA256SUMS --ignore-missing
+tar -xzf Auvalys-1.0.2-linux-x64.tar.gz
+cd Auvalys-1.0.2-linux-x64
+./auvalys
+```
+
+Opsional, pasang shortcut menu aplikasi untuk pengguna saat ini:
+
+```bash
+./install-desktop.sh
+```
+
+Folder arsip bersifat relocatable dan dapat dipindahkan; jangan pindahkan
+`install-desktop.sh` tanpa menjalankannya ulang setelah lokasi berubah.
+
+## Verifikasi dan Uji Mandiri
+
+Setelah instalasi, jalankan pemeriksaan bawaan (18 pemeriksaan; membutuhkan
+`ffmpeg` dan koneksi internet):
+
+```bash
+auvalys --cek
+```
+
+Keluaran akhir `SEMUA BERES` menandakan pemeriksaan lulus. Baris `video` dapat
+menampilkan `Windows ini tidak bisa menulis video` karena encoder video Windows
+tidak tersedia di Linux; ini bukan kegagalan pemeriksaan.
+
+Verifikasi checksum aset rilis:
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+## Data dan Konfigurasi
+
+- Data aplikasi: `AUVALYS_HOME` jika diset, atau
+  `${XDG_DATA_HOME:-$HOME/.local/share}/auvalys` (berisi `data/`, `cache/`,
+  `unduhan/`).
+- Registry Windows disimulasikan sebagai file:
+  `$XDG_CONFIG_HOME/auvalys/registry.db` atau `~/.config/auvalys/registry.db`
+  (bisa diubah lewat `AUVALYS_REGISTRY`).
+- IPC single-instance: `/tmp/auvalys-ipc-<uid>` (bisa diubah lewat `AUVALYS_TMP`).
+- Variabel lingkungan launcher: `AUVALYS_HOME`, `AUVALYS_JAVA`, `AUVALYS_FFMPEG`,
+  `AUVALYS_FFPROBE`.
+
+Menghapus aplikasi tidak menghapus data pengguna. Untuk uninstall manual:
+hapus folder instalasi, symlink launcher, desktop entry, ikon, lalu (opsional)
+folder data dan konfigurasi di atas.
+
+## Build dari Source
+
+Prasyarat build:
+
+- `gcc`, `javac` (17+), `python3`, `curl`, `unzip`, `tar`, `gzip`, `ar`
+- `msitools` (`msiextract`)
+- `ffmpeg` untuk menjalankan aplikasi
+
+1. Letakkan installer Windows `Auvalys-Setup-1.0.2.msi` di root repo, atau set
+   `AUVALYS_MSI=/path/ke/Auvalys-Setup-1.0.2.msi`. Jika sudah memiliki hasil
+   ekstraksi `Auvalys/app`, set `AUVALYS_APP_DIR=/path/ke/Auvalys/app`.
+2. Build dan kemas:
+
+   ```bash
+   ./scripts/build.sh
+   ./scripts/package.sh
+   ```
+
+`build.sh` mengekstrak MSI, mengompilasi `native/win_shim.c`, mengunduh Skiko
+Linux dan JRE 21 Temurin (di-cache di `build/dl/`), mengompilasi class Linux di
+`linux/java/`, lalu mem-patch jar aplikasi/JNA lewat `scripts/patch_jar.py`.
+Build berikutnya dapat berjalan offline selama cache tersedia.
+
+`package.sh` menghasilkan:
+
+- `dist/Auvalys-1.0.2-linux-x64.tar.gz`
+- `dist/auvalys_1.0.2_amd64.deb`
+- `dist/install.sh`
+- `dist/SHA256SUMS`
+
+Paket Arch dibangun dari `aur/auvalys-bin/PKGBUILD` menggunakan `makepkg`.
+Jika `AUVALYS_ARCH_PKG=/path/ke/auvalys-bin-1.0.2-1-x86_64.pkg.tar.zst` diset
+saat menjalankan `package.sh`, paket Arch tersebut ikut disalin ke `dist/` dan
+dimasukkan ke `SHA256SUMS`.
 
 ## Struktur Proyek
 
@@ -71,122 +284,29 @@ native di Linux tanpa Wine atau Proton.
 |-- aur/auvalys-bin/         # Resep paket AUR (PKGBUILD + .SRCINFO)
 |-- scripts/
 |   |-- build.sh             # Build bundle Linux dari MSI
-|   |-- package.sh           # Membuat tarball rilis + SHA256SUMS
+|   |-- package.sh           # Membuat tarball, .deb, dan SHA256SUMS
+|   |-- install.sh           # Installer curl pengguna lokal
 |   |-- patch_jar.py         # Patch bytecode aplikasi & JNA
 |   `-- install-desktop.sh   # Shortcut menu aplikasi
 |-- README.md
-`-- RELEASE.md               # Catatan dan panduan upload release
+`-- LICENSE
 ```
-
-## Kebutuhan
-
-- Linux **x86_64** dengan sesi grafis X11 atau Wayland (AWT/XWayland).
-- **Java 21 sudah dibundel** di paket release (`jre/`), tidak perlu Java sistem.
-- **`ffmpeg` dan `ffprobe`** harus tersedia di `PATH` untuk memutar/mendekode audio.
-  Contoh: `sudo pacman -S ffmpeg` (Arch) / `sudo apt install ffmpeg` (Debian/Ubuntu).
-  Path custom bisa lewat env `AUVALYS_FFMPEG` dan `AUVALYS_FFPROBE`.
-- Koneksi internet untuk fitur online (pencarian, streaming, unduh).
-
-## Download & Pemakaian
-
-1. Buka halaman release:
-   <https://github.com/Nabilnaufal/auvalys-linux/releases>
-2. Download `Auvalys-1.0.2-linux-x64.tar.gz` dari release terbaru
-   (opsional: cocokkan dengan `SHA256SUMS`).
-3. Ekstrak dan jalankan:
-
-   ```bash
-   tar -xzf Auvalys-1.0.2-linux-x64.tar.gz
-   cd Auvalys-1.0.2-linux-x64
-   ./auvalys
-   ```
-
-4. Opsional — buat shortcut di menu aplikasi:
-
-   ```bash
-   ./install-desktop.sh
-   ```
-
-5. Uji mandiri (18 pemeriksaan, butuh `ffmpeg` dan koneksi internet):
-
-   ```bash
-   ./auvalys --cek
-   ```
-
-### Arch Linux / Turunan Arch (AUR)
-
-Pengguna Arch Linux dan turunannya bisa memasang paket AUR `auvalys-bin`:
-
-```bash
-yay -S auvalys-bin
-# atau
-paru -S auvalys-bin
-```
-
-Paket sudah membawa JRE 21, ikon, shortcut menu aplikasi, dan handler URI
-`auvalys://` untuk login Google. Dependensi seperti `ffmpeg` dan `xdg-utils`
-dipasang otomatis. Jika ingin membangun dari resep di repo:
-
-```bash
-git clone https://github.com/Nabilnaufal/auvalys-linux.git
-cd auvalys-linux/aur/auvalys-bin
-makepkg -si
-```
-
-Lalu jalankan `auvalys --cek` untuk memeriksa instalasi.
-
-## Build dari Source
-
-Prasyarat build: `gcc`, `javac` (17+), `python3`, `curl`, `unzip`, `tar`, `msitools`
-(`msiextract`), dan `ffmpeg` untuk menjalankan aplikasi.
-
-1. Letakkan installer Windows `Auvalys-Setup-1.0.2.msi` di root repo
-   (atau set `AUVALYS_MSI=/path/ke/Auvalys-Setup-1.0.2.msi`).
-   Bila sudah punya hasil ekstraksi `Auvalys/app`, bisa pakai
-   `AUVALYS_APP_DIR=/path/ke/Auvalys/app`.
-2. Jalankan:
-
-   ```bash
-   ./scripts/build.sh      # hasil: build/Auvalys-1.0.2-linux-x64/
-   ./scripts/package.sh    # membuat dist/Auvalys-1.0.2-linux-x64.tar.gz + SHA256SUMS
-   ```
-
-`build.sh` akan mengekstrak MSI, mengompilasi `native/win_shim.c` menjadi library
-shim, mengunduh Skiko Linux + JRE 21 Temurin (di-cache di `build/dl/`), mengompilasi
-class Linux di `linux/java/`, dan mem-patch jar aplikasi/JNA lewat
-`scripts/patch_jar.py`. Build bersifat offline-friendly setelah cache pertama terisi.
-
-## Data & Konfigurasi
-
-- Data aplikasi: `AUVALYS_HOME` bila di-set, kalau tidak
-  `${XDG_DATA_HOME:-$HOME/.local/share}/auvalys` (berisi `data/`, `cache/`, `unduhan/`).
-- Registry Windows disimulasikan sebagai file:
-  `$XDG_CONFIG_HOME/auvalys/registry.db` atau `~/.config/auvalys/registry.db`.
-- Kunci single-instance/IPC: `/tmp/auvalys-ipc-<uid>` (`AUVALYS_TMP` untuk override).
-- Opsi env launcher: `AUVALYS_HOME`, `AUVALYS_JAVA`, `AUVALYS_FFMPEG`, `AUVALYS_FFPROBE`.
 
 ## Apa yang Diubah untuk Linux
 
-- `native/win_shim.c` — implementasi API Win32 yang dipanggil JNA (event/handle,
-  monitor, registry berbasis file, DPAPI salinan lokal, shell, dll).
-- `linux/java/a/{a,dec,rt}.java` — decoder audio memakai proses `ffmpeg` (PCM 48 kHz
-  stereo) menggantikan Media Foundation.
-- `linux/java/a/fz.java` — trust store memakai `cacerts` JRE Linux.
-- `scripts/patch_jar.py` — patch kecil pada bytecode: calling convention JNA,
-  ukuran `wchar_t`, dan penggantian class decoder/factory/trust store.
+- `native/win_shim.c`: implementasi API Win32 yang dipanggil JNA (event/handle,
+  monitor, registry berbasis file, shell, dan penyimpanan kredensial lokal).
+- `linux/java/a/{a,dec,rt}.java`: decoder audio memakai proses `ffmpeg` (PCM
+  48 kHz stereo) menggantikan Media Foundation.
+- `linux/java/a/fz.java`: trust store memakai `cacerts` JRE Linux.
+- `scripts/patch_jar.py`: penyesuaian bytecode untuk calling convention JNA,
+  ukuran `wchar_t`, jendela native WM-managed, dan penggantian class
+  decoder/factory/trust store.
 
-## Batasan yang Diketahui
+## Lisensi dan Kredit
 
-- Fitur khusus Windows yang belum berfungsi di Linux: pemutaran video
-  (Media Foundation/D3D11), system tray/overlay/dynamic island, global hotkey,
-  autostart registry (`mulai bersama Windows`), updater `msiexec`, dan dialog/fitur
-  native Windows tertentu.
-- Beberapa nilai Windows disimulasikan (mis. info monitor 1920x1080, DPAPI diganti
-  salinan reversibel lokal). Ini cukup untuk UI dan fitur utama, bukan pengganti
-  penuh integrasi Windows.
-- Tidak ada installer otomatis; paket berupa arsip yang diekstrak lalu dijalankan.
-
-## Lisensi
-
-MIT — lihat [LICENSE](LICENSE). Aplikasi asli dan lisensinya disertakan di
-`app/resources/LISENSI.txt`.
+- Port Linux: lisensi **MIT** — lihat [LICENSE](LICENSE).
+- Aplikasi asli **Auvalys** untuk Android dan Windows dibuat oleh **DAPZ.DEV**;
+  situs resmi: [auvalys.id](https://auvalys.id/). Lisensi aplikasi asli
+  disertakan di `app/resources/LISENSI.txt` dalam paket.
+- Unduh aplikasi resmi Auvalys (Android/Windows) hanya dari situs resmi DAPZ.DEV.

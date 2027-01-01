@@ -99,7 +99,10 @@ def rewrite_zip(path, replacements, additions):
     if missing:
         with zipfile.ZipFile(tmp, "a", zipfile.ZIP_DEFLATED) as zout:
             for name in sorted(missing):
-                zout.writestr(name, additions[name])
+                info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = 0o644 << 16
+                zout.writestr(info, additions[name])
     os.replace(tmp, path)
 
 
