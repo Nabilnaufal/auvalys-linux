@@ -68,6 +68,7 @@ native di Linux tanpa Wine atau Proton.
 |   |-- dec.java             # Decoder ffmpeg PCM 48 kHz stereo
 |   |-- fz.java              # Trust store Linux (cacerts JRE)
 |   `-- rt.java              # Factory decoder Linux
+|-- aur/auvalys-bin/         # Resep paket AUR (PKGBUILD + .SRCINFO)
 |-- scripts/
 |   |-- build.sh             # Build bundle Linux dari MSI
 |   |-- package.sh           # Membuat tarball rilis + SHA256SUMS
@@ -111,6 +112,28 @@ native di Linux tanpa Wine atau Proton.
    ```bash
    ./auvalys --cek
    ```
+
+### Arch Linux / Turunan Arch (AUR)
+
+Pengguna Arch Linux dan turunannya bisa memasang paket AUR `auvalys-bin`:
+
+```bash
+yay -S auvalys-bin
+# atau
+paru -S auvalys-bin
+```
+
+Paket sudah membawa JRE 21, ikon, shortcut menu aplikasi, dan handler URI
+`auvalys://` untuk login Google. Dependensi seperti `ffmpeg` dan `xdg-utils`
+dipasang otomatis. Jika ingin membangun dari resep di repo:
+
+```bash
+git clone https://github.com/Nabilnaufal/auvalys-linux.git
+cd auvalys-linux/aur/auvalys-bin
+makepkg -si
+```
+
+Lalu jalankan `auvalys --cek` untuk memeriksa instalasi.
 
 ## Build dari Source
 

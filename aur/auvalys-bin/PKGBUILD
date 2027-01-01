@@ -1,0 +1,63 @@
+# Maintainer: Nabil <faqiharif4@gmail.com>
+pkgname=auvalys-bin
+pkgver=1.0.2
+pkgrel=1
+pkgdesc="Port tidak resmi Auvalys 1.0.2 untuk Linux (aplikasi siap pakai)"
+arch=('x86_64')
+url="https://github.com/Nabilnaufal/auvalys-linux"
+license=('MIT')
+depends=(
+  'alsa-lib'
+  'ffmpeg'
+  'fontconfig'
+  'freetype2'
+  'hicolor-icon-theme'
+  'libglvnd'
+  'libx11'
+  'libxext'
+  'libxi'
+  'libxrender'
+  'libxtst'
+  'xdg-utils'
+)
+provides=('auvalys')
+conflicts=('auvalys')
+options=('!strip' '!debug')
+source=(
+  "$pkgname-$pkgver.tar.gz::https://github.com/Nabilnaufal/auvalys-linux/releases/download/v$pkgver/Auvalys-$pkgver-linux-x64.tar.gz"
+  "LICENSE::https://raw.githubusercontent.com/Nabilnaufal/auvalys-linux/v$pkgver/LICENSE"
+)
+sha256sums=(
+  '6b1783b6a1e0f7c669a06c9f3d72609e86a37077bddade4ec0a61dccb170dd4d'
+  'dda54ceed07a4ffe85186f73b00436445e824257235c279d349153a3bf78e00b'
+)
+
+package() {
+  local _bundle="$srcdir/Auvalys-$pkgver-linux-x64"
+  local _opt="$pkgdir/opt/auvalys"
+
+  install -d "$_opt" "$pkgdir/usr/bin" "$pkgdir/usr/share/applications" \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps" \
+    "$pkgdir/usr/share/licenses/$pkgname"
+
+  cp -a "$_bundle/." "$_opt/"
+  rm -f "$_opt/install-desktop.sh"
+  ln -s /opt/auvalys/auvalys "$pkgdir/usr/bin/auvalys"
+  install -Dm644 "$_bundle/auvalys.png" \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/auvalys.png"
+  install -Dm644 "$srcdir/LICENSE" \
+    "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+
+  cat > "$pkgdir/usr/share/applications/auvalys.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Auvalys
+Comment=Pemutar musik Auvalys untuk Linux
+Exec=/usr/bin/auvalys %u
+Icon=auvalys
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+MimeType=x-scheme-handler/auvalys;
+StartupWMClass=com-auvalys-win-MainKt
+EOF
+}
