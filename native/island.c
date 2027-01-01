@@ -129,6 +129,9 @@ static void set_input_rect(struct app *a, struct rect r) {
     wl_region_destroy(region);
 }
 
+static int query_cursor(struct app *a, int *root_x, int *root_y);
+static struct output_info *output_info_for_cursor(struct app *a, int root_x, int root_y);
+
 static int snapshot_header(struct app *a, struct rect *r, int *visible, uint32_t *seq) {
     struct island_shared *s = a->shared;
     uint32_t s1 = __atomic_load_n(&s->seq, __ATOMIC_ACQUIRE);
@@ -259,7 +262,21 @@ static void pointer_leave(void *data, struct wl_pointer *pointer, uint32_t seria
     (void)pointer; (void)serial; (void)surface;
     struct app *a = data;
     a->pointer_entered = 0;
-    send_event(a, ISLAND_EV_LEAVE, a->last_x, a->last_y, 0);
+    int x = a->last_x;
+    int y = a->last_y;
+    int root_x, root_y;
+    struct output_info *output = NULL;
+    if (query_cursor(a, &root_x, &root_y)) {
+        output = output_info_for_cursor(a, root_x, root_y);
+    }
+    if (output && output->wl == a->output) {
+        x = root_x - output->x;
+        y = root_y - output->y;
+    } else if (output) {
+        x = -1;
+        y = -1;
+    }
+    send_event(a, ISLAND_EV_LEAVE, x, y, 0);
 }
 
 static void pointer_motion(void *data, struct wl_pointer *pointer, uint32_t time,
@@ -535,7 +552,7 @@ static void poll_x11_pointer(struct app *a) {
         send_event(a, ISLAND_EV_MOVE, x, y, 0);
         a->pointer_entered = 1;
     } else if (!inside && a->pointer_entered) {
-        send_event(a, ISLAND_EV_LEAVE, a->last_x, a->last_y, 0);
+        send_event(a, ISLAND_EV_LEAVE, x, y, 0);
         a->pointer_entered = 0;
     }
 

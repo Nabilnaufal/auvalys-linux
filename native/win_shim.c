@@ -114,6 +114,14 @@ static int island_ready = 0;
 static int island_spawn_tried = 0;
 static long island_last_spawn_ms = 0;
 static int island_has_frame = 0;
+static uint8_t *island_compact_bits = NULL;
+static uint32_t island_compact_w = 0, island_compact_h = 0;
+static int island_compact_x = 0, island_compact_y = 0;
+static uint8_t *island_expanded_bits = NULL;
+static uint32_t island_expanded_w = 0, island_expanded_h = 0;
+static int island_expanded_x = 0, island_expanded_y = 0;
+static int island_force_compact = 0;
+static int island_rehover_snapshot = 0;
 static void *island_window = NULL;
 static void *island_wndproc = NULL;
 static volatile int32_t island_cursor_x = 960;
@@ -253,6 +261,8 @@ static void island_ensure_init_locked(void) {
 static void island_publish_frame(int x, int y, uint32_t w, uint32_t h,
                                  const uint8_t *bits, int stride) {
     if (!bits || !w || !h) return;
+    if (island_force_compact && (w > 300 || h > 60)) return;
+    if (island_rehover_snapshot && w <= 300 && h <= 60) return;
     pthread_mutex_lock(&island_lock);
     island_ensure_init_locked();
     island_spawn_client_locked();
@@ -289,6 +299,38 @@ static void island_publish_frame(int x, int y, uint32_t w, uint32_t h,
     if ((uint32_t)dx + w > ISLAND_CANVAS_W) w = ISLAND_CANVAS_W - (uint32_t)dx;
     if ((uint32_t)dy + h > ISLAND_CANVAS_H) h = ISLAND_CANVAS_H - (uint32_t)dy;
 
+    if (w <= 300 && h <= 60) {
+        size_t bytes = (size_t)w * h * 4;
+        uint8_t *copy = realloc(island_compact_bits, bytes);
+        if (copy) {
+            island_compact_bits = copy;
+            for (uint32_t row = 0; row < h; row++) {
+                memcpy(copy + (size_t)row * w * 4,
+                       bits + (size_t)(sy + (int)row) * (size_t)stride + (size_t)sx * 4,
+                       (size_t)w * 4);
+            }
+            island_compact_w = w;
+            island_compact_h = h;
+            island_compact_x = dx;
+            island_compact_y = dy;
+        }
+    } else {
+        size_t bytes = (size_t)w * h * 4;
+        uint8_t *copy = realloc(island_expanded_bits, bytes);
+        if (copy) {
+            island_expanded_bits = copy;
+            for (uint32_t row = 0; row < h; row++) {
+                memcpy(copy + (size_t)row * w * 4,
+                       bits + (size_t)(sy + (int)row) * (size_t)stride + (size_t)sx * 4,
+                       (size_t)w * 4);
+            }
+            island_expanded_w = w;
+            island_expanded_h = h;
+            island_expanded_x = dx;
+            island_expanded_y = dy;
+        }
+    }
+
     struct island_shared *s = island_shm;
     uint32_t seq = s->seq;
     s->seq = seq + 1;
@@ -312,6 +354,58 @@ static void island_publish_frame(int x, int y, uint32_t w, uint32_t h,
     pthread_mutex_unlock(&island_lock);
 }
 
+static void island_restore_compact(void) {
+    if (!island_compact_bits || !island_compact_w || !island_compact_h) return;
+    pthread_mutex_lock(&island_lock);
+    island_ensure_init_locked();
+    if (island_shm) {
+        struct island_shared *s = island_shm;
+        uint32_t seq = s->seq;
+        s->seq = seq + 1;
+        __sync_synchronize();
+        s->frame_x = island_compact_x;
+        s->frame_y = island_compact_y;
+        s->frame_w = island_compact_w;
+        s->frame_h = island_compact_h;
+        s->visible = 1;
+        for (uint32_t row = 0; row < island_compact_h; row++) {
+            memcpy(s->pixels + ((size_t)(island_compact_y + (int)row) * ISLAND_CANVAS_W +
+                                (size_t)island_compact_x) * 4,
+                   island_compact_bits + (size_t)row * island_compact_w * 4,
+                   (size_t)island_compact_w * 4);
+        }
+        __sync_synchronize();
+        s->seq = seq + 2;
+    }
+    pthread_mutex_unlock(&island_lock);
+}
+
+static void island_restore_expanded(void) {
+    if (!island_expanded_bits || !island_expanded_w || !island_expanded_h) return;
+    pthread_mutex_lock(&island_lock);
+    island_ensure_init_locked();
+    if (island_shm) {
+        struct island_shared *s = island_shm;
+        uint32_t seq = s->seq;
+        s->seq = seq + 1;
+        __sync_synchronize();
+        s->frame_x = island_expanded_x;
+        s->frame_y = island_expanded_y;
+        s->frame_w = island_expanded_w;
+        s->frame_h = island_expanded_h;
+        s->visible = 1;
+        for (uint32_t row = 0; row < island_expanded_h; row++) {
+            memcpy(s->pixels + ((size_t)(island_expanded_y + (int)row) * ISLAND_CANVAS_W +
+                                (size_t)island_expanded_x) * 4,
+                   island_expanded_bits + (size_t)row * island_expanded_w * 4,
+                   (size_t)island_expanded_w * 4);
+        }
+        __sync_synchronize();
+        s->seq = seq + 2;
+    }
+    pthread_mutex_unlock(&island_lock);
+}
+
 static void island_queue_message(uint32_t msg, uintptr_t wp, intptr_t lp) {
     if (!island_window) return;
     pthread_mutex_lock(&island_qmu);
@@ -324,6 +418,23 @@ static void island_queue_message(uint32_t msg, uintptr_t wp, intptr_t lp) {
         island_qt = next;
     }
     pthread_mutex_unlock(&island_qmu);
+}
+
+static void island_dispatch_queued(void) {
+    struct island_qmsg in;
+    pthread_mutex_lock(&island_qmu);
+    if (island_qh == island_qt) {
+        pthread_mutex_unlock(&island_qmu);
+        return;
+    }
+    in = island_q[island_qh];
+    island_qh = (island_qh + 1) % ISLAND_QMAX;
+    pthread_mutex_unlock(&island_qmu);
+
+    if (!island_wndproc) return;
+    typedef long (*wndproc_fn)(void *, uint32_t, uintptr_t, intptr_t);
+    ((wndproc_fn)island_wndproc)(in.hwnd ? in.hwnd : island_window,
+                                 in.msg, in.wp, in.lp);
 }
 
 static void island_drain_input(void) {
@@ -348,26 +459,39 @@ static void island_drain_input(void) {
             long lp = ((long)(client_y & 0xffff) << 16) | (long)(client_x & 0xffff);
             switch (ev->type) {
             case ISLAND_EV_MOVE:
+                if (island_force_compact) {
+                    island_restore_expanded();
+                    island_rehover_snapshot = 1;
+                }
+                island_force_compact = 0;
                 island_queue_message(0x0200, 0, lp);
+                island_dispatch_queued();
                 break;
             case ISLAND_EV_LEFT_DOWN:
                 island_queue_message(0x0201, 0x0001, lp);
+                island_dispatch_queued();
                 break;
             case ISLAND_EV_LEFT_UP:
                 island_queue_message(0x0202, 0, lp);
+                island_dispatch_queued();
                 break;
             case ISLAND_EV_RIGHT_DOWN:
                 island_queue_message(0x0204, 0x0002, lp);
+                island_dispatch_queued();
                 break;
             case ISLAND_EV_RIGHT_UP:
                 island_queue_message(0x0205, 0, lp);
+                island_dispatch_queued();
                 break;
             case ISLAND_EV_LEAVE:
-                island_queue_message(0x02A3, 0, 0);
+                island_rehover_snapshot = 0;
+                island_force_compact = 1;
+                island_restore_compact();
                 break;
             case ISLAND_EV_WHEEL: {
                 uint32_t delta = (uint32_t)(ev->data & 0xffff);
                 island_queue_message(0x020A, (uintptr_t)(delta << 16), lp);
+                island_dispatch_queued();
                 break;
             }
             default:
@@ -1198,7 +1322,7 @@ BOOL ShowWindow(void *h, int cmd) {
 __attribute__((visibility("default")))
 BOOL DestroyWindow(void *h) {
     (void)h;
-    /* Do not tear down the bridge on hover transitions. */
+    /* The virtual window stays attached to the original Win32 island. */
     return TRUE;
 }
 __attribute__((visibility("default")))
@@ -1420,7 +1544,14 @@ BOOL PeekMessageW(void *msg, void *h, DWORD min, DWORD max, DWORD remove) {
     return TRUE;
 }
 __attribute__((visibility("default")))
-BOOL GetMessageW(void *msg, void *h, DWORD min, DWORD max) { (void)msg; (void)h; (void)min; (void)max; return 0; }
+BOOL GetMessageW(void *msg, void *h, DWORD min, DWORD max) {
+    (void)h; (void)min; (void)max;
+    if (!msg) return -1;
+    for (;;) {
+        if (PeekMessageW(msg, h, min, max, 1)) return TRUE;
+        Sleep(8);
+    }
+}
 __attribute__((visibility("default")))
 BOOL TranslateMessage(void *msg) { (void)msg; return TRUE; }
 __attribute__((visibility("default")))
