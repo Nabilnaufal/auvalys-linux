@@ -178,7 +178,9 @@ dan—jika diinginkan—folder data serta konfigurasi.
 ## Build dari Source
 
 Prasyarat: `gcc`, `javac` 17+, `python3`, `curl`, `unzip`, `tar`, `gzip`, `ar`,
-`msiextract` dari `msitools`, dan paket development `wayland-client`.
+`msiextract` dari `msitools`, serta paket development `wayland-client` dan
+`libX11`. X11 hanya dipakai untuk membaca posisi kursor global pada sesi
+Wayland/XWayland agar Dynamic Island dapat mengikuti monitor aktif.
 
 Letakkan `Auvalys-Setup-1.0.2.msi` di root repo, atau set `AUVALYS_MSI`. Jika
 MSI sudah diekstrak, gunakan `AUVALYS_APP_DIR=/path/ke/Auvalys/app`.

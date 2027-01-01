@@ -9,10 +9,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <time.h>
 #include <unistd.h>
 
+#include <X11/Xlib.h>
 #include <wayland-client.h>
 
 #include "island.h"
@@ -39,6 +42,11 @@ struct buffer {
     struct rect last;
 };
 
+struct output_info {
+    struct wl_output *wl;
+    int x, y, w, h;
+};
+
 struct app {
     struct wl_display *display;
     struct wl_registry *registry;
@@ -46,8 +54,9 @@ struct app {
     struct wl_shm *shm;
     struct wl_seat *seat;
     struct wl_output *output;
-    struct wl_output *outputs[8];
+    struct output_info outputs[8];
     int output_count;
+    Display *xdisplay;
     struct wl_pointer *pointer;
     struct wl_surface *surface;
     struct zwlr_layer_shell_v1 *layer_shell;
@@ -344,13 +353,28 @@ static void output_geometry(void *data, struct wl_output *output, int32_t x, int
                             int32_t subpixel, const char *make, const char *model,
                             int32_t transform) {
     struct app *a = data;
+    for (int i = 0; i < a->output_count; i++) {
+        if (a->outputs[i].wl == output) {
+            a->outputs[i].x = x;
+            a->outputs[i].y = y;
+            break;
+        }
+    }
     if (x == 0 && y == 0) a->output = output;
     (void)physical_width; (void)physical_height; (void)subpixel;
     (void)make; (void)model; (void)transform;
 }
 static void output_mode(void *data, struct wl_output *output, uint32_t flags,
                         int32_t width, int32_t height, int32_t refresh) {
-    (void)data; (void)output; (void)flags; (void)width; (void)height; (void)refresh;
+    (void)flags; (void)refresh;
+    struct app *a = data;
+    for (int i = 0; i < a->output_count; i++) {
+        if (a->outputs[i].wl == output) {
+            a->outputs[i].w = width;
+            a->outputs[i].h = height;
+            break;
+        }
+    }
 }
 static void output_done(void *data, struct wl_output *output) {
     (void)data; (void)output;
@@ -394,7 +418,7 @@ static void registry_global(void *data, struct wl_registry *registry, uint32_t n
     } else if (strcmp(interface, wl_output_interface.name) == 0 && a->output_count < 8) {
         uint32_t v = version < 4 ? version : 4;
         struct wl_output *output = wl_registry_bind(registry, name, &wl_output_interface, v);
-        a->outputs[a->output_count++] = output;
+        a->outputs[a->output_count++].wl = output;
         if (!a->output) a->output = output;
         wl_output_add_listener(output, &output_listener, a);
     } else if (strcmp(interface, zwlr_layer_shell_v1_interface.name) == 0) {
@@ -412,6 +436,112 @@ static const struct wl_registry_listener registry_listener = {
     .global = registry_global,
     .global_remove = registry_global_remove,
 };
+
+static int query_cursor(struct app *a, int *root_x, int *root_y) {
+    const char *sig = getenv("HYPRLAND_INSTANCE_SIGNATURE");
+    const char *runtime = getenv("XDG_RUNTIME_DIR");
+    if (sig && *sig && runtime && *runtime) {
+        char path[PATH_MAX];
+        snprintf(path, sizeof(path), "%s/hypr/%s/.socket.sock", runtime, sig);
+        int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (fd >= 0) {
+            struct sockaddr_un addr;
+            memset(&addr, 0, sizeof(addr));
+            addr.sun_family = AF_UNIX;
+            int path_len = snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path);
+            int ok = path_len > 0 && path_len < (int)sizeof(addr.sun_path) &&
+                     connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0;
+            const char request[] = "j/cursorpos";
+            char response[128];
+            ssize_t n = ok ? send(fd, request, sizeof(request) - 1, MSG_NOSIGNAL) : -1;
+            if (n == (ssize_t)(sizeof(request) - 1)) {
+                n = recv(fd, response, sizeof(response) - 1, 0);
+                if (n > 0) {
+                    response[n] = 0;
+                    int x, y;
+                    char *x_field = strstr(response, "\"x\"");
+                    char *y_field = strstr(response, "\"y\"");
+                    if (x_field && y_field &&
+                        sscanf(x_field + 3, " : %d", &x) == 1 &&
+                        sscanf(y_field + 3, " : %d", &y) == 1) {
+                        close(fd);
+                        *root_x = x;
+                        *root_y = y;
+                        return 1;
+                    }
+                }
+            }
+            close(fd);
+        }
+    }
+
+    if (!a->xdisplay) return 0;
+    Window root = DefaultRootWindow(a->xdisplay);
+    Window child;
+    int win_x, win_y;
+    unsigned mask;
+    if (!XQueryPointer(a->xdisplay, root, &root, &child,
+                       root_x, root_y, &win_x, &win_y, &mask)) return 0;
+    return 1;
+}
+
+static struct wl_output *output_at_cursor(struct app *a) {
+    int root_x, root_y;
+    if (!query_cursor(a, &root_x, &root_y)) return a->output;
+    for (int i = 0; i < a->output_count; i++) {
+        struct output_info *info = &a->outputs[i];
+        if (info->w > 0 && info->h > 0 &&
+            root_x >= info->x && root_y >= info->y &&
+            root_x < info->x + info->w && root_y < info->y + info->h) {
+            return info->wl;
+        }
+    }
+    return a->output;
+}
+
+static struct output_info *output_info_for_cursor(struct app *a, int root_x, int root_y) {
+    for (int i = 0; i < a->output_count; i++) {
+        struct output_info *info = &a->outputs[i];
+        if (info->w > 0 && info->h > 0 &&
+            root_x >= info->x && root_y >= info->y &&
+            root_x < info->x + info->w && root_y < info->y + info->h) {
+            return info;
+        }
+    }
+    return NULL;
+}
+
+static void poll_x11_pointer(struct app *a) {
+    if (!a->shared) return;
+
+    int root_x, root_y;
+    if (!query_cursor(a, &root_x, &root_y)) return;
+
+    struct output_info *output = output_info_for_cursor(a, root_x, root_y);
+    if (!output || output->wl != a->output) return;
+
+    int x = root_x - output->x;
+    int y = root_y - output->y;
+    int frame_x = a->shared->frame_x;
+    int frame_y = a->shared->frame_y;
+    int frame_w = (int)a->shared->frame_w;
+    int frame_h = (int)a->shared->frame_h;
+    int inside = a->shared->visible && frame_w > 0 && frame_h > 0 &&
+                 x >= frame_x && y >= frame_y &&
+                 x < frame_x + frame_w && y < frame_y + frame_h;
+    int moved = x != a->last_x || y != a->last_y;
+
+    if (inside && (!a->pointer_entered || moved)) {
+        send_event(a, ISLAND_EV_MOVE, x, y, 0);
+        a->pointer_entered = 1;
+    } else if (!inside && a->pointer_entered) {
+        send_event(a, ISLAND_EV_LEAVE, a->last_x, a->last_y, 0);
+        a->pointer_entered = 0;
+    }
+
+    a->last_x = x;
+    a->last_y = y;
+}
 
 /* ---------------- setup ---------------- */
 
@@ -480,18 +610,26 @@ static int create_buffers(struct app *a) {
     return 0;
 }
 
-static int setup_wayland(struct app *a) {
-    a->display = wl_display_connect(NULL);
-    if (!a->display) return -1;
-    a->registry = wl_display_get_registry(a->display);
-    wl_registry_add_listener(a->registry, &registry_listener, a);
-    if (wl_display_roundtrip(a->display) < 0) return -1;
-    if (!a->compositor || !a->shm || !a->layer_shell) return -1;
+static int bind_layer_surface(struct app *a, struct wl_output *output) {
+    if (a->layer_surface) zwlr_layer_surface_v1_destroy(a->layer_surface);
+    if (a->surface) wl_surface_destroy(a->surface);
+    if (a->layer_surface || a->surface) wl_display_roundtrip(a->display);
+    a->layer_surface = NULL;
+    a->surface = NULL;
+    a->configured = 0;
+    a->displayed = 0;
+    a->display_rect = (struct rect){0, 0, 0, 0, 0};
+    a->has_seq = 0;
+    a->pointer_entered = 0;
+    for (int i = 0; i < 2; i++) {
+        a->buffers[i].busy = 0;
+        a->buffers[i].last = (struct rect){0, 0, 0, 0, 0};
+    }
 
     a->surface = wl_compositor_create_surface(a->compositor);
     if (!a->surface) return -1;
     a->layer_surface = zwlr_layer_shell_v1_get_layer_surface(
-        a->layer_shell, a->surface, a->output,
+        a->layer_shell, a->surface, output,
         ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "auvalys-island");
     if (!a->layer_surface) return -1;
     zwlr_layer_surface_v1_add_listener(a->layer_surface, &layer_listener, a);
@@ -502,8 +640,21 @@ static int setup_wayland(struct app *a) {
     zwlr_layer_surface_v1_set_keyboard_interactivity(
         a->layer_surface, ZWLR_LAYER_SURFACE_V1_KEYBOARD_INTERACTIVITY_NONE);
     wl_surface_commit(a->surface);
+    if (wl_display_roundtrip(a->display) < 0 || !a->configured) return -1;
+    a->output = output;
+    return 0;
+}
+
+static int setup_wayland(struct app *a) {
+    a->display = wl_display_connect(NULL);
+    if (!a->display) return -1;
+    a->xdisplay = XOpenDisplay(NULL);
+    a->registry = wl_display_get_registry(a->display);
+    wl_registry_add_listener(a->registry, &registry_listener, a);
     if (wl_display_roundtrip(a->display) < 0) return -1;
-    if (!a->configured) return -1;
+    if (!a->compositor || !a->shm || !a->layer_shell) return -1;
+
+    if (bind_layer_surface(a, output_at_cursor(a)) != 0) return -1;
     if (create_buffers(a) != 0) return -1;
     return 0;
 }
@@ -554,6 +705,12 @@ int main(void) {
     while (a.running) {
         if (dispatch_events(&a, 8) < 0) break;
 
+        struct wl_output *cursor_output = output_at_cursor(&a);
+        if (cursor_output && cursor_output != a.output) {
+            if (bind_layer_surface(&a, cursor_output) != 0) break;
+        }
+        poll_x11_pointer(&a);
+
         struct rect r;
         int visible = 0;
         uint32_t seq = 0;
@@ -599,12 +756,13 @@ int main(void) {
     if (a.surface) wl_surface_destroy(a.surface);
     if (a.layer_shell) zwlr_layer_shell_v1_destroy(a.layer_shell);
     for (int i = 0; i < a.output_count; i++) {
-        if (a.outputs[i]) wl_output_destroy(a.outputs[i]);
+        if (a.outputs[i].wl) wl_output_destroy(a.outputs[i].wl);
     }
     if (a.shm) wl_shm_destroy(a.shm);
     if (a.compositor) wl_compositor_destroy(a.compositor);
     if (a.registry) wl_registry_destroy(a.registry);
     if (a.display) wl_display_disconnect(a.display);
+    if (a.xdisplay) XCloseDisplay(a.xdisplay);
     if (a.fifo >= 0) close(a.fifo);
     free(a.tmp);
     return 0;

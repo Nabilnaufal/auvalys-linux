@@ -250,20 +250,6 @@ static void island_ensure_init_locked(void) {
     island_fifo = open(fifo_path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
 }
 
-static void island_mark_hidden(void) {
-    pthread_mutex_lock(&island_lock);
-    if (island_shm) {
-        struct island_shared *s = island_shm;
-        uint32_t seq = s->seq;
-        s->seq = seq + 1;
-        __sync_synchronize();
-        s->visible = 0;
-        __sync_synchronize();
-        s->seq = seq + 2;
-    }
-    pthread_mutex_unlock(&island_lock);
-}
-
 static void island_publish_frame(int x, int y, uint32_t w, uint32_t h,
                                  const uint8_t *bits, int stride) {
     if (!bits || !w || !h) return;
@@ -1205,19 +1191,14 @@ __attribute__((visibility("default")))
 BOOL MessageBeep(DWORD type) { (void)type; return TRUE; }
 __attribute__((visibility("default")))
 BOOL ShowWindow(void *h, int cmd) {
-    (void)h;
-    if (!island_window || h == island_window) {
-        if (cmd == 0) island_mark_hidden();
-    }
+    (void)h; (void)cmd;
+    /* The virtual layered window is kept alive; frames control visibility. */
     return TRUE;
 }
 __attribute__((visibility("default")))
 BOOL DestroyWindow(void *h) {
-    if (!island_window || h == island_window) {
-        island_mark_hidden();
-        island_window = NULL;
-        island_wndproc = NULL;
-    }
+    (void)h;
+    /* Do not tear down the bridge on hover transitions. */
     return TRUE;
 }
 __attribute__((visibility("default")))

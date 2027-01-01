@@ -62,7 +62,7 @@ for lib in $LIBS; do
 done
 gcc -O2 -Wall -Wextra -I"$ROOT/native" -o "$BUILD/lib/auvalys-island" \
     "$ROOT/native/island.c" "$ROOT/native/wlr-layer-shell-unstable-v1-protocol.c" \
-    -lwayland-client
+    -lwayland-client -lX11
 
 # 4. Java 21 runtime (bundled in the release).
 if [ ! -x "$BUILD/jre/bin/java" ]; then
