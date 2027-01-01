@@ -28,7 +28,7 @@ source=(
   "LICENSE::https://raw.githubusercontent.com/Nabilnaufal/auvalys-linux/v$pkgver/LICENSE"
 )
 sha256sums=(
-  'e04d0982f5abb6651852bb3ca91e7a0f0708f8513158e3ad728c767f78b6b299'
+  'c3f5aa5b67d4b79cf3f6637020ff8693cbdfbdaf69516be29bb982a44bec6cb3'
   'dda54ceed07a4ffe85186f73b00436445e824257235c279d349153a3bf78e00b'
 )
 

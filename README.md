@@ -1,4 +1,4 @@
-# Auvalys untuk Linux
+<h1 align="center">Auvalys For Linux</h1>
 
 <p align="center">
   <img src="auvalys.png" alt="Auvalys" width="160">
@@ -39,6 +39,64 @@ shim. Java sistem tidak diperlukan.
 - Integrasi desktop: launcher `auvalys`, ikon, menu aplikasi, handler URI, dan
   single-instance IPC.
 - Uji mandiri 18 pemeriksaan melalui `auvalys --cek`.
+
+## Tangkapan Layar
+
+Tampilan asli Auvalys yang berjalan native di Linux. Klik gambar bersorotan untuk
+membuka versi tanpa sorotan.
+
+### Beranda
+
+[![Beranda Auvalys](docs/screenshots/beranda-sorotan.png)](docs/screenshots/beranda.png)
+
+1. **Sidebar navigasi** — Beranda, Cari, Pustaka, Dengar Bersama, Studio, Kamu, Pengaturan, dan playlist.
+2. **Pencarian cepat** — cari lagu, artis, album, atau lirik dengan `Ctrl+K`.
+3. **Sapaan & tombol Putar** — ringkasan lagu hari ini dan tombol putar cepat.
+4. **Bilah pemutar** — lagu aktif, kontrol putar, lirik, antrean, volume, dan mode tampilan.
+
+### Pencarian dan Pustaka
+
+![Pencarian Auvalys](docs/screenshots/pencarian.png)
+
+Hasil pencarian dengan saran cepat, tab Semua/Lagu/Album/Artis/Playlist, dan daftar
+lagu dengan jumlah pemutaran.
+
+![Pustaka Auvalys](docs/screenshots/pustaka.png)
+
+Pustaka menyatukan playlist, album, artis, pencarian internal, dan filter konten.
+
+### Pemutar Penuh dan Lirik
+
+[![Pemutar penuh Auvalys](docs/screenshots/pemutar-sorotan.png)](docs/screenshots/pemutar.png)
+
+1. **Lirik tersinkron** — tampil berdampingan dengan sampul dan latar yang mengikuti lagu.
+2. **Info lagu** — judul, artis, tombol favorit, dan menu lainnya.
+3. **Kontrol pemutaran** — acak, sebelumnya, putar/jeda, berikutnya, dan ulangi.
+4. **Panel ekstra** — kontrol tambahan pemutar dan volume.
+
+### Studio DJ
+
+[![Studio Auvalys](docs/screenshots/studio-sorotan.png)](docs/screenshots/studio.png)
+
+1. **Deck A** — pilih lagu, Sync, Key lock, pitch (±8%), loop, hot cue, sampler, dan Vokal.
+2. **Mixer** — Gain, EQ High/Mid/Low, Filter, Master, transisi, dan crossfader A/B.
+3. **Deck B** — kontrol setara untuk sisi B.
+
+> Pemutar video dan fitur berbasis video mengikuti batasan kompatibilitas di bawah.
+
+### Pengaturan Tampilan dan Suara
+
+[![Pengaturan tampilan Auvalys](docs/screenshots/tampilan-sorotan.png)](docs/screenshots/tampilan.png)
+
+1. **Tema** — Gelap, Terang, atau Ikuti Windows.
+2. **Warna aksen** — ikuti sampul atau pilih warna manual.
+3. **Liquid glass** — panel transparan dengan pengaturan Blur kaca dan Pembiasan kaca.
+
+[![Pengaturan suara Auvalys](docs/screenshots/suara-sorotan.png)](docs/screenshots/suara.png)
+
+1. **Gaya suara** — preset Asli, Bass tebal, Jernih, Lirih, Konser, 8D, Lo-fi, Slowed + reverb, Sped up, dan Nightcore.
+2. **Efek** — Reverb dan Slowed/sped up.
+3. **Kecepatan dan nada** — slider Kecepatan, Nada, dan Oktaf; Equalizer tersedia di bawahnya.
 
 ## Kompatibilitas dengan Versi Windows
 
