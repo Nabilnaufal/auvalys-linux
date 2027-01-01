@@ -62,7 +62,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: Nabil <faqiharif4@gmail.com>
 Installed-Size: ${INSTALLED_SIZE}
-Depends: ffmpeg, xdg-utils, desktop-file-utils, hicolor-icon-theme, fontconfig, libfreetype6, libgl1, libx11-6, libxext6, libxi6, libxrender1, libxtst6, libasound2 | libasound2t64
+Depends: ffmpeg, xdg-utils, desktop-file-utils, hicolor-icon-theme, fontconfig, libfreetype6, libgl1, libwayland-client0, libx11-6, libxext6, libxi6, libxrender1, libxtst6, libasound2 | libasound2t64
 Homepage: https://github.com/Nabilnaufal/auvalys-linux
 Description: Port Linux tidak resmi Auvalys 1.0.2
  Port tidak resmi Auvalys 1.0.2 untuk Linux x64. Berjalan native memakai

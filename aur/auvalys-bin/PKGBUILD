@@ -13,6 +13,7 @@ depends=(
   'freetype2'
   'hicolor-icon-theme'
   'libglvnd'
+  'wayland'
   'libx11'
   'libxext'
   'libxi'
@@ -28,7 +29,7 @@ source=(
   "LICENSE::https://raw.githubusercontent.com/Nabilnaufal/auvalys-linux/v$pkgver/LICENSE"
 )
 sha256sums=(
-  'c3f5aa5b67d4b79cf3f6637020ff8693cbdfbdaf69516be29bb982a44bec6cb3'
+  'fa9dfcbc73e20ddbad58b22706fe3c9b26bba85f31d1010deb0533e37fee655e'
   'dda54ceed07a4ffe85186f73b00436445e824257235c279d349153a3bf78e00b'
 )
 

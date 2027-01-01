@@ -21,6 +21,9 @@
 #include <wchar.h>
 #include <dlfcn.h>
 #include <limits.h>
+#include <sys/mman.h>
+
+#include "island.h"
 
 typedef uint32_t DWORD;
 typedef int32_t LONG;
@@ -38,6 +41,25 @@ typedef void *HKEY;
 typedef void *LPVOID;
 typedef const wchar_t *LPCWSTR;
 typedef wchar_t *LPWSTR;
+
+#define GDI_DC_MAGIC 0x47444331u
+#define GDI_DIB_MAGIC 0x47444942u
+struct gdi_dib {
+    uint32_t magic;
+    uint8_t *bits;
+    int width;
+    int height;
+    int stride;
+    struct gdi_dib *next;
+};
+struct gdi_dc {
+    uint32_t magic;
+    struct gdi_dib *bmp;
+    struct gdi_dc *next;
+};
+static pthread_mutex_t gdi_mu = PTHREAD_MUTEX_INITIALIZER;
+static struct gdi_dc *gdi_dcs = NULL;
+static struct gdi_dib *gdi_dibs = NULL;
 
 #define TRUE 1
 #define FALSE 0
@@ -81,6 +103,293 @@ static char *w2u8(const wchar_t *w) {
     }
     out[j] = 0;
     return out;
+}
+
+/* ---------------- Linux island bridge (shared memory + input FIFO) ---------------- */
+
+static pthread_mutex_t island_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct island_shared *island_shm = NULL;
+static int island_fifo = -1;
+static int island_ready = 0;
+static int island_spawn_tried = 0;
+static long island_last_spawn_ms = 0;
+static int island_has_frame = 0;
+static void *island_window = NULL;
+static void *island_wndproc = NULL;
+static volatile int32_t island_cursor_x = 960;
+static volatile int32_t island_cursor_y = 540;
+
+struct island_qmsg {
+    void *hwnd;
+    uint32_t msg;
+    uintptr_t wp;
+    intptr_t lp;
+};
+#define ISLAND_QMAX 1024
+static struct island_qmsg island_q[ISLAND_QMAX];
+static int island_qh = 0, island_qt = 0;
+static pthread_mutex_t island_qmu = PTHREAD_MUTEX_INITIALIZER;
+
+struct island_wclass {
+    char name[160];
+    void *proc;
+};
+static struct island_wclass island_classes[16];
+static int island_nclasses = 0;
+
+static void *island_find_class(const char *name) {
+    for (int i = 0; i < island_nclasses; i++) {
+        if (strcmp(island_classes[i].name, name) == 0) return island_classes[i].proc;
+    }
+    return NULL;
+}
+
+static void island_paths(char *shm_path, size_t ns, char *fifo_path, size_t nf) {
+    const char *rt = getenv("XDG_RUNTIME_DIR");
+    if (!rt || !*rt) rt = "/tmp";
+    snprintf(shm_path, ns, "%s/auvalys-island-%d.shm", rt, (int)getuid());
+    if (fifo_path) snprintf(fifo_path, nf, "%s/auvalys-island-%d.in", rt, (int)getuid());
+}
+
+static int island_pid_alive(int32_t pid) {
+    if (pid <= 0) return 0;
+    if (kill(pid, 0) != 0 && errno != EPERM) return 0;
+    char path[64];
+    snprintf(path, sizeof(path), "/proc/%d/stat", (int)pid);
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    char buf[512];
+    int alive = 1;
+    if (fgets(buf, sizeof(buf), f)) {
+        char *p = strrchr(buf, ')');
+        if (p && p[1] == ' ' && p[2] == 'Z') alive = 0;
+    }
+    fclose(f);
+    return alive;
+}
+
+static void island_spawn_client_locked(void) {
+    if (!island_shm) return;
+
+    int32_t cp = island_shm->client_pid;
+    if (island_pid_alive(cp)) return;
+
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    long now = ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+    if (island_spawn_tried && now - island_last_spawn_ms < 2000) return;
+    island_spawn_tried = 1;
+    island_last_spawn_ms = now;
+
+    if (!getenv("WAYLAND_DISPLAY") && !getenv("WAYLAND_SOCKET")) return;
+
+    char exe[PATH_MAX];
+    const char *env = getenv("AUVALYS_ISLAND");
+    if (env && *env) {
+        snprintf(exe, sizeof(exe), "%s", env);
+    } else {
+        Dl_info info;
+        if (dladdr((void *)&island_spawn_client_locked, &info) && info.dli_fname) {
+            char src[PATH_MAX];
+            snprintf(src, sizeof(src), "%s", info.dli_fname);
+            char *slash = strrchr(src, '/');
+            if (slash) *slash = 0;
+            snprintf(exe, sizeof(exe), "%s/auvalys-island", src);
+        } else {
+            snprintf(exe, sizeof(exe), "auvalys-island");
+        }
+    }
+    if (access(exe, X_OK) != 0) return;
+
+    pid_t pid = fork();
+    if (pid == 0) {
+        int dn = open("/dev/null", O_RDWR);
+        if (dn >= 0) {
+            dup2(dn, STDIN_FILENO);
+            dup2(dn, STDOUT_FILENO);
+            dup2(dn, STDERR_FILENO);
+            if (dn > 2) close(dn);
+        }
+        char *argv[] = {exe, NULL};
+        execv(exe, argv);
+        _exit(127);
+    }
+}
+
+static void island_ensure_init_locked(void) {
+    if (island_ready) return;
+    island_ready = 1;
+
+    char shm_path[PATH_MAX], fifo_path[PATH_MAX];
+    island_paths(shm_path, sizeof(shm_path), fifo_path, sizeof(fifo_path));
+
+    int fd = open(shm_path, O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    if (fd >= 0) {
+        if (ftruncate(fd, (off_t)sizeof(struct island_shared)) == 0) {
+            void *m = mmap(NULL, sizeof(struct island_shared),
+                           PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+            if (m != MAP_FAILED) {
+                island_shm = m;
+                struct island_shared *s = island_shm;
+                int32_t old_client = (s->magic == ISLAND_SHM_MAGIC) ? s->client_pid : 0;
+                s->seq = 0;
+                s->magic = ISLAND_SHM_MAGIC;
+                s->app_pid = (int32_t)getpid();
+                s->client_pid = old_client;
+                s->visible = 0;
+                s->frame_x = 0;
+                s->frame_y = 0;
+                s->frame_w = 0;
+                s->frame_h = 0;
+            }
+        }
+        close(fd);
+    }
+
+    mkfifo(fifo_path, 0600);
+    island_fifo = open(fifo_path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+}
+
+static void island_mark_hidden(void) {
+    pthread_mutex_lock(&island_lock);
+    if (island_shm) {
+        struct island_shared *s = island_shm;
+        uint32_t seq = s->seq;
+        s->seq = seq + 1;
+        __sync_synchronize();
+        s->visible = 0;
+        __sync_synchronize();
+        s->seq = seq + 2;
+    }
+    pthread_mutex_unlock(&island_lock);
+}
+
+static void island_publish_frame(int x, int y, uint32_t w, uint32_t h,
+                                 const uint8_t *bits, int stride) {
+    if (!bits || !w || !h) return;
+    pthread_mutex_lock(&island_lock);
+    island_ensure_init_locked();
+    island_spawn_client_locked();
+    if (!island_shm) {
+        pthread_mutex_unlock(&island_lock);
+        return;
+    }
+
+    int sx = 0, sy = 0;
+    int dx = x, dy = y;
+    if (dx < 0) {
+        sx = -dx;
+        if ((uint32_t)sx >= w) {
+            pthread_mutex_unlock(&island_lock);
+            return;
+        }
+        w -= (uint32_t)sx;
+        dx = 0;
+    }
+    if (dy < 0) {
+        sy = -dy;
+        if ((uint32_t)sy >= h) {
+            pthread_mutex_unlock(&island_lock);
+            return;
+        }
+        h -= (uint32_t)sy;
+        dy = 0;
+    }
+    if ((uint32_t)dx >= ISLAND_CANVAS_W || (uint32_t)dy >= ISLAND_CANVAS_H ||
+        w == 0 || h == 0) {
+        pthread_mutex_unlock(&island_lock);
+        return;
+    }
+    if ((uint32_t)dx + w > ISLAND_CANVAS_W) w = ISLAND_CANVAS_W - (uint32_t)dx;
+    if ((uint32_t)dy + h > ISLAND_CANVAS_H) h = ISLAND_CANVAS_H - (uint32_t)dy;
+
+    struct island_shared *s = island_shm;
+    uint32_t seq = s->seq;
+    s->seq = seq + 1;
+    __sync_synchronize();
+    s->frame_x = dx;
+    s->frame_y = dy;
+    s->frame_w = w;
+    s->frame_h = h;
+    s->app_pid = (int32_t)getpid();
+    s->visible = 1;
+    for (uint32_t row = 0; row < h; row++) {
+        const uint8_t *src = bits + (size_t)(sy + (int)row) * (size_t)stride +
+                             (size_t)sx * 4;
+        uint8_t *dst = s->pixels +
+                       ((size_t)(dy + (int)row) * ISLAND_CANVAS_W + (size_t)dx) * 4;
+        memcpy(dst, src, (size_t)w * 4);
+    }
+    __sync_synchronize();
+    s->seq = seq + 2;
+    island_has_frame = 1;
+    pthread_mutex_unlock(&island_lock);
+}
+
+static void island_queue_message(uint32_t msg, uintptr_t wp, intptr_t lp) {
+    if (!island_window) return;
+    pthread_mutex_lock(&island_qmu);
+    int next = (island_qt + 1) % ISLAND_QMAX;
+    if (next != island_qh) {
+        island_q[island_qt].hwnd = island_window;
+        island_q[island_qt].msg = msg;
+        island_q[island_qt].wp = wp;
+        island_q[island_qt].lp = lp;
+        island_qt = next;
+    }
+    pthread_mutex_unlock(&island_qmu);
+}
+
+static void island_drain_input(void) {
+    if (island_fifo < 0) return;
+    struct island_event evs[64];
+    for (;;) {
+        ssize_t n = read(island_fifo, evs, sizeof(evs));
+        if (n <= 0) break;
+        ssize_t count = n / (ssize_t)sizeof(struct island_event);
+        for (ssize_t i = 0; i < count; i++) {
+            struct island_event *ev = &evs[i];
+            if (ev->x >= 0 && ev->y >= 0) {
+                island_cursor_x = ev->x;
+                island_cursor_y = ev->y;
+            }
+            int client_x = ev->x;
+            int client_y = ev->y;
+            if (island_shm) {
+                client_x -= island_shm->frame_x;
+                client_y -= island_shm->frame_y;
+            }
+            long lp = ((long)(client_y & 0xffff) << 16) | (long)(client_x & 0xffff);
+            switch (ev->type) {
+            case ISLAND_EV_MOVE:
+                island_queue_message(0x0200, 0, lp);
+                break;
+            case ISLAND_EV_LEFT_DOWN:
+                island_queue_message(0x0201, 0x0001, lp);
+                break;
+            case ISLAND_EV_LEFT_UP:
+                island_queue_message(0x0202, 0, lp);
+                break;
+            case ISLAND_EV_RIGHT_DOWN:
+                island_queue_message(0x0204, 0x0002, lp);
+                break;
+            case ISLAND_EV_RIGHT_UP:
+                island_queue_message(0x0205, 0, lp);
+                break;
+            case ISLAND_EV_LEAVE:
+                island_queue_message(0x02A3, 0, 0);
+                break;
+            case ISLAND_EV_WHEEL: {
+                uint32_t delta = (uint32_t)(ev->data & 0xffff);
+                island_queue_message(0x020A, (uintptr_t)(delta << 16), lp);
+                break;
+            }
+            default:
+                break;
+            }
+        }
+        if ((size_t)n < sizeof(evs)) break;
+    }
 }
 
 /* ---------------- named events / handles ---------------- */
@@ -895,9 +1204,22 @@ BOOL SystemParametersInfoW(DWORD action, DWORD param, void *pv, DWORD winini) {
 __attribute__((visibility("default")))
 BOOL MessageBeep(DWORD type) { (void)type; return TRUE; }
 __attribute__((visibility("default")))
-BOOL ShowWindow(void *h, int cmd) { (void)h; (void)cmd; return TRUE; }
+BOOL ShowWindow(void *h, int cmd) {
+    (void)h;
+    if (!island_window || h == island_window) {
+        if (cmd == 0) island_mark_hidden();
+    }
+    return TRUE;
+}
 __attribute__((visibility("default")))
-BOOL DestroyWindow(void *h) { (void)h; return TRUE; }
+BOOL DestroyWindow(void *h) {
+    if (!island_window || h == island_window) {
+        island_mark_hidden();
+        island_window = NULL;
+        island_wndproc = NULL;
+    }
+    return TRUE;
+}
 __attribute__((visibility("default")))
 BOOL PostMessageW(void *h, DWORD msg, uintptr_t w, intptr_t l) { (void)h; (void)msg; (void)w; (void)l; return TRUE; }
 __attribute__((visibility("default")))
@@ -907,7 +1229,9 @@ BOOL UnregisterHotKey(void *h, int id) { (void)h; (void)id; return TRUE; }
 __attribute__((visibility("default")))
 DWORD MsgWaitForMultipleObjectsEx(DWORD n, const void **hs, DWORD ms, DWORD mask, DWORD flags) {
     (void)n; (void)hs; (void)mask; (void)flags;
-    Sleep(ms == INFINITE ? 100 : (ms > 100 ? 100 : ms));
+    DWORD wait = ms;
+    if (wait == INFINITE || wait > 16) wait = 16;
+    Sleep(wait);
     return 0x102;
 }
 __attribute__((visibility("default")))
@@ -926,7 +1250,8 @@ __attribute__((visibility("default")))
 BOOL GetCursorPos(void *pt) {
     if (!pt) return FALSE;
     LONG *p = pt;
-    p[0] = 960; p[1] = 540;
+    p[0] = island_cursor_x;
+    p[1] = island_cursor_y;
     return TRUE;
 }
 __attribute__((visibility("default")))
@@ -1009,26 +1334,110 @@ __attribute__((visibility("default")))
 BOOL TrackMouseEvent(void *tme) { (void)tme; return TRUE; }
 __attribute__((visibility("default")))
 BOOL UpdateLayeredWindow(void *h, void *dst, void *pos, void *size, void *src, void *srcpos, DWORD key, void *blend, DWORD flags) {
-    (void)h; (void)dst; (void)pos; (void)size; (void)src; (void)srcpos; (void)key; (void)blend; (void)flags;
+    (void)h; (void)dst; (void)key; (void)blend; (void)flags;
+    struct gdi_dc *dc = src;
+    if (!dc || dc->magic != GDI_DC_MAGIC) return TRUE;
+    struct gdi_dib *dib = dc->bmp;
+    if (!dib || dib->magic != GDI_DIB_MAGIC) return TRUE;
+    int px = pos ? ((LONG *)pos)[0] : 0;
+    int py = pos ? ((LONG *)pos)[1] : 0;
+    int pw = size ? ((LONG *)size)[0] : dib->width;
+    int ph = size ? ((LONG *)size)[1] : dib->height;
+    int sx = srcpos ? ((LONG *)srcpos)[0] : 0;
+    int sy = srcpos ? ((LONG *)srcpos)[1] : 0;
+    if (pw <= 0 || ph <= 0 || sx < 0 || sy < 0 ||
+        sx + pw > dib->width || sy + ph > dib->height) {
+        if (pw <= 0 || ph <= 0) return TRUE;
+        if (sx < 0) sx = 0;
+        if (sy < 0) sy = 0;
+        if (sx + pw > dib->width) pw = dib->width - sx;
+        if (sy + ph > dib->height) ph = dib->height - sy;
+        if (pw <= 0 || ph <= 0) return TRUE;
+    }
+    const uint8_t *bits = dib->bits + (size_t)sy * (size_t)dib->stride +
+                          (size_t)sx * 4;
+    island_publish_frame(px, py, (uint32_t)pw, (uint32_t)ph, bits, dib->stride);
     return TRUE;
 }
 __attribute__((visibility("default")))
 void *CreateWindowExW(DWORD ex, LPCWSTR cls, LPCWSTR title, DWORD style, int x, int y, int w, int h, void *parent, void *menu, void *inst, void *param) {
-    (void)ex; (void)cls; (void)title; (void)style; (void)x; (void)y; (void)w; (void)h; (void)parent; (void)menu; (void)param;
+    (void)ex; (void)title; (void)style; (void)x; (void)y; (void)w; (void)h;
+    (void)parent; (void)menu; (void)inst; (void)param;
     static int fake_win = 2;
-    (void)inst;
+    char *name = w2u8(cls);
+    void *proc = island_find_class(name);
+    free(name);
+    if (!proc) return &fake_win;
+    island_window = &fake_win;
+    island_wndproc = proc;
+    island_has_frame = 0;
     return &fake_win;
 }
 __attribute__((visibility("default")))
 intptr_t DefWindowProcW(void *h, DWORD msg, uintptr_t w, intptr_t l) { (void)h; (void)msg; (void)w; (void)l; return 0; }
 __attribute__((visibility("default")))
-WORD RegisterClassExW(void *wc) { (void)wc; return 1; }
+WORD RegisterClassExW(void *wc) {
+    if (!wc) return 0;
+    uint8_t *b = wc;
+    void *proc = NULL;
+    memcpy(&proc, b + 8, sizeof(proc));
+    LPCWSTR wname = NULL;
+    memcpy(&wname, b + 64, sizeof(wname));
+    if (!proc || !wname) return 0;
+    char *name = w2u8(wname);
+    pthread_mutex_lock(&island_lock);
+    if (island_nclasses < 16) {
+        snprintf(island_classes[island_nclasses].name,
+                 sizeof(island_classes[island_nclasses].name), "%s", name);
+        island_classes[island_nclasses].proc = proc;
+        island_nclasses++;
+    }
+    pthread_mutex_unlock(&island_lock);
+    free(name);
+    (void)island_ensure_init_locked;
+    return 1;
+}
 __attribute__((visibility("default")))
 BOOL UnregisterClassW(LPCWSTR cls, void *inst) { (void)cls; (void)inst; return TRUE; }
 __attribute__((visibility("default")))
-intptr_t DispatchMessageW(void *msg) { (void)msg; return 0; }
+intptr_t DispatchMessageW(void *msg) {
+    if (!msg || !island_window || !island_wndproc) return 0;
+    uint8_t *b = msg;
+    void *hwnd = NULL;
+    uint32_t m = 0;
+    uintptr_t wp = 0;
+    intptr_t lp = 0;
+    memcpy(&hwnd, b + 0, sizeof(hwnd));
+    memcpy(&m, b + 8, sizeof(m));
+    memcpy(&wp, b + 16, sizeof(wp));
+    memcpy(&lp, b + 24, sizeof(lp));
+    typedef long (*wndproc_fn)(void *, uint32_t, uintptr_t, intptr_t);
+    wndproc_fn fn = (wndproc_fn)island_wndproc;
+    return (intptr_t)fn(hwnd ? hwnd : island_window, m, wp, lp);
+}
 __attribute__((visibility("default")))
-BOOL PeekMessageW(void *msg, void *h, DWORD min, DWORD max, DWORD remove) { (void)msg; (void)h; (void)min; (void)max; (void)remove; return FALSE; }
+BOOL PeekMessageW(void *msg, void *h, DWORD min, DWORD max, DWORD remove) {
+    (void)h; (void)min; (void)max;
+    if (!msg) return FALSE;
+    island_drain_input();
+    struct island_qmsg out;
+    int have = 0;
+    pthread_mutex_lock(&island_qmu);
+    if (island_qh != island_qt) {
+        out = island_q[island_qh];
+        if (remove) island_qh = (island_qh + 1) % ISLAND_QMAX;
+        have = 1;
+    }
+    pthread_mutex_unlock(&island_qmu);
+    if (!have) return FALSE;
+    uint8_t *b = msg;
+    memset(b, 0, 48);
+    memcpy(b + 0, &out.hwnd, sizeof(out.hwnd));
+    memcpy(b + 8, &out.msg, sizeof(out.msg));
+    memcpy(b + 16, &out.wp, sizeof(out.wp));
+    memcpy(b + 24, &out.lp, sizeof(out.lp));
+    return TRUE;
+}
 __attribute__((visibility("default")))
 BOOL GetMessageW(void *msg, void *h, DWORD min, DWORD max) { (void)msg; (void)h; (void)min; (void)max; return 0; }
 __attribute__((visibility("default")))
@@ -1096,13 +1505,69 @@ intptr_t CallNextHookEx(void *hook, int code, uintptr_t w, intptr_t l) { (void)h
 
 /* ---------------- gdi32 ---------------- */
 __attribute__((visibility("default")))
-void *CreateCompatibleDC(void *dc) { (void)dc; return (void *)(intptr_t)1; }
+void *CreateCompatibleDC(void *dc) {
+    (void)dc;
+    struct gdi_dc *d = calloc(1, sizeof(*d));
+    if (!d) return NULL;
+    d->magic = GDI_DC_MAGIC;
+    pthread_mutex_lock(&gdi_mu);
+    d->next = gdi_dcs;
+    gdi_dcs = d;
+    pthread_mutex_unlock(&gdi_mu);
+    return d;
+}
 __attribute__((visibility("default")))
-BOOL DeleteDC(void *dc) { (void)dc; return TRUE; }
+BOOL DeleteDC(void *dc) {
+    if (!dc) return TRUE;
+    pthread_mutex_lock(&gdi_mu);
+    struct gdi_dc **pp = &gdi_dcs;
+    while (*pp && *pp != dc) pp = &(*pp)->next;
+    if (*pp) {
+        *pp = (*pp)->next;
+        free(dc);
+    }
+    pthread_mutex_unlock(&gdi_mu);
+    return TRUE;
+}
 __attribute__((visibility("default")))
-BOOL DeleteObject(void *obj) { (void)obj; return TRUE; }
+BOOL DeleteObject(void *obj) {
+    if (!obj) return TRUE;
+    pthread_mutex_lock(&gdi_mu);
+    struct gdi_dib **pp = &gdi_dibs;
+    while (*pp && *pp != obj) pp = &(*pp)->next;
+    if (*pp) {
+        struct gdi_dib *dib = *pp;
+        *pp = dib->next;
+        for (struct gdi_dc *dc = gdi_dcs; dc; dc = dc->next) {
+            if (dc->bmp == dib) dc->bmp = NULL;
+        }
+        free(dib->bits);
+        free(dib);
+    }
+    pthread_mutex_unlock(&gdi_mu);
+    return TRUE;
+}
 __attribute__((visibility("default")))
-void *SelectObject(void *dc, void *obj) { (void)dc; return obj; }
+void *SelectObject(void *dc, void *obj) {
+    struct gdi_dc *d = dc;
+    pthread_mutex_lock(&gdi_mu);
+    int valid = 0;
+    for (struct gdi_dc *it = gdi_dcs; it; it = it->next) {
+        if (it == d) { valid = 1; break; }
+    }
+    if (!valid) {
+        pthread_mutex_unlock(&gdi_mu);
+        return obj ? obj : (void *)(intptr_t)1;
+    }
+    struct gdi_dib *found = NULL;
+    for (struct gdi_dib *it = gdi_dibs; it; it = it->next) {
+        if (it == obj) { found = it; break; }
+    }
+    struct gdi_dib *old = d->bmp;
+    d->bmp = found;
+    pthread_mutex_unlock(&gdi_mu);
+    return old ? (void *)old : (void *)(intptr_t)1;
+}
 __attribute__((visibility("default")))
 BOOL GdiFlush(void) { return TRUE; }
 __attribute__((visibility("default")))
@@ -1111,10 +1576,32 @@ BOOL BitBlt(void *dst, int x, int y, int w, int h, void *src, int sx, int sy, DW
 }
 __attribute__((visibility("default")))
 void *CreateDIBSection(void *dc, void *bmi, DWORD usage, void **bits, void *sec, DWORD off) {
-    (void)dc; (void)bmi; (void)usage; (void)sec; (void)off;
-    if (bits) *bits = calloc(1, 1920 * 1080 * 4);
-    static int fake_bmp = 3;
-    return &fake_bmp;
+    (void)dc; (void)usage; (void)sec; (void)off;
+    int w = 1920, h = 1080;
+    if (bmi) {
+        int32_t bw = 0, bh = 0;
+        memcpy(&bw, (uint8_t *)bmi + 4, 4);
+        memcpy(&bh, (uint8_t *)bmi + 8, 4);
+        if (bw > 0) w = bw;
+        if (bh != 0) h = bh < 0 ? -bh : bh;
+    }
+    if (w <= 0 || h <= 0 || w > 16384 || h > 16384) return NULL;
+    size_t bytes = (size_t)w * (size_t)h * 4;
+    uint8_t *mem = calloc(1, bytes);
+    if (!mem) return NULL;
+    struct gdi_dib *d = calloc(1, sizeof(*d));
+    if (!d) { free(mem); return NULL; }
+    d->magic = GDI_DIB_MAGIC;
+    d->bits = mem;
+    d->width = w;
+    d->height = h;
+    d->stride = w * 4;
+    pthread_mutex_lock(&gdi_mu);
+    d->next = gdi_dibs;
+    gdi_dibs = d;
+    pthread_mutex_unlock(&gdi_mu);
+    if (bits) *bits = mem;
+    return d;
 }
 __attribute__((visibility("default")))
 BOOL StretchBlt(void *dst, int x, int y, int w, int h, void *src, int sx, int sy, int sw, int sh, DWORD rop) {

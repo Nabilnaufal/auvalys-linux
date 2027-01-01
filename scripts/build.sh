@@ -60,6 +60,9 @@ gcc -shared -fPIC -O2 -w -o "$BUILD/lib/libauvalys-shim.so" "$ROOT/native/win_sh
 for lib in $LIBS; do
     ln -sf libauvalys-shim.so "$BUILD/lib/lib${lib}.so"
 done
+gcc -O2 -Wall -Wextra -I"$ROOT/native" -o "$BUILD/lib/auvalys-island" \
+    "$ROOT/native/island.c" "$ROOT/native/wlr-layer-shell-unstable-v1-protocol.c" \
+    -lwayland-client
 
 # 4. Java 21 runtime (bundled in the release).
 if [ ! -x "$BUILD/jre/bin/java" ]; then
@@ -113,6 +116,7 @@ if [ -x "$DIR/jre/bin/java" ]; then
 else
     JAVA="${AUVALYS_JAVA:-java}"
 fi
+export AUVALYS_ISLAND="$LIB/auvalys-island"
 exec "$JAVA" \
     -Dskiko.library.path="$LIB" \
     -Djna.boot.library.path="$LIB" \
